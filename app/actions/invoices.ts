@@ -47,20 +47,14 @@ async function nextInvoiceNumber(supabase: any): Promise<string> {
   const ym = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`
   const { data } = await supabase
     .from('invoice_sequences')
-    .upsert({ year_month: ym, last_number: 1 }, { onConflict: 'year_month' })
     .select('last_number')
+    .eq('year_month', ym)
     .single()
-  let n = data?.last_number
-  if (data) {
-    const { data: bumped } = await supabase
-      .from('invoice_sequences')
-      .update({ last_number: data.last_number + 1 })
-      .eq('year_month', ym)
-      .select('last_number')
-      .single()
-    n = bumped?.last_number ?? data.last_number
-  }
-  return `FV/${ym}/${String(n || 1).padStart(4, '0')}`
+  const n = (data?.last_number ?? 0) + 1
+  await supabase
+    .from('invoice_sequences')
+    .upsert({ year_month: ym, last_number: n }, { onConflict: 'year_month' })
+  return `FV/${ym}/${String(n).padStart(4, '0')}`
 }
 
 // ---- Save editable invoice details (bill-to + recipients) on a draft/issued invoice
