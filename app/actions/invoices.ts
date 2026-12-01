@@ -185,6 +185,20 @@ export async function sendInvoiceEmailWithClient(
   invoiceId: string,
   caseId: string,
   extraEmails?: string[]
+): Promise<{ success?: boolean; sentTo?: string[]; error?: string }> {
+  try {
+    return await _sendInvoiceEmail(supabase, invoiceId, caseId, extraEmails)
+  } catch (e: any) {
+    console.error('sendInvoiceEmail threw:', e)
+    return { error: e?.message || 'Failed to send invoice' }
+  }
+}
+
+async function _sendInvoiceEmail(
+  supabase: any,
+  invoiceId: string,
+  caseId: string,
+  extraEmails?: string[]
 ) {
   const { data: invoice } = await supabase
     .from('invoices')
@@ -246,6 +260,7 @@ export async function sendInvoiceEmailWithClient(
 
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
+    signal: AbortSignal.timeout(15000),
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: FROM_ADDRESS,
