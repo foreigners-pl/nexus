@@ -245,8 +245,6 @@ async function stampSignatureIntoPdf(
 
   const when = new Date(sig.signedAt).toLocaleString('en-GB', { timeZone: 'Europe/Warsaw' })
   const lines: [string, string | null][] = [
-    ['Signed by / Podpisane przez', sig.name],
-    ['Email', sig.email],
     ['PESEL', sig.pesel],
     ['ID / passport no. / Nr dokumentu', sig.idNumber],
     ['Date and time (CET) / Data i czas', when],
