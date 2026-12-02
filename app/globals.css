@@ -585,3 +585,11 @@ select option {
   background-color: hsl(var(--color-surface));
   color: hsl(var(--color-text-primary));
 }
+
+/* iOS Safari auto-zooms when focusing inputs under 16px font-size and
+   doesn't zoom back out — force 16px in form fields on touch screens */
+@media (max-width: 767px) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}
