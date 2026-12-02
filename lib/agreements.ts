@@ -65,6 +65,14 @@ export async function fetchSigningData(token: string) {
     steps = (serviceSteps || []).map(s => s.name)
   }
 
+  let customDocumentUrl: string | null = null
+  if (agreement.custom_document_path) {
+    const { data: signedUrl } = await admin.storage
+      .from('case_attachments')
+      .createSignedUrl(agreement.custom_document_path, 3600)
+    customDocumentUrl = signedUrl?.signedUrl ?? null
+  }
+
   return {
     status: agreement.status as string,
     clientName,
@@ -72,6 +80,7 @@ export async function fetchSigningData(token: string) {
     serviceName,
     totalPrice,
     steps,
+    customDocumentUrl,
     date: caseRow.created_at ? new Date(caseRow.created_at).toLocaleDateString('en-GB') : null,
     company: (companyRes.data as Record<string, string | null> | null) || {},
     signed: agreement.status === 'signed'
