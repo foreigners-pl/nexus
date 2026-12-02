@@ -1,4 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { PDFDocument, rgb } from 'pdf-lib'
+import fontkit from '@pdf-lib/fontkit'
+import { DEJAVU_SANS_BASE64 } from '@/lib/pdf-font'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -65,11 +68,15 @@ export async function fetchSigningData(token: string) {
     steps = (serviceSteps || []).map(s => s.name)
   }
 
+  const docPath =
+    agreement.status === 'signed' && agreement.signed_document_path
+      ? agreement.signed_document_path
+      : agreement.custom_document_path
   let customDocumentUrl: string | null = null
-  if (agreement.custom_document_path) {
+  if (docPath) {
     const { data: signedUrl } = await admin.storage
       .from('case_attachments')
-      .createSignedUrl(agreement.custom_document_path, 3600)
+      .createSignedUrl(docPath, 3600)
     customDocumentUrl = signedUrl?.signedUrl ?? null
   }
 
@@ -143,7 +150,7 @@ export async function signAgreement(
 
   const { data: agreement } = await admin
     .from('case_agreements')
-    .select('id, case_id, status')
+    .select('id, case_id, status, custom_document_path')
     .eq('token', token)
     .maybeSingle()
   if (!agreement) return { error: 'Agreement not found' }
@@ -177,5 +184,117 @@ export async function signAgreement(
   }
 
   await logAgreementToPresale(admin, agreement.case_id, `Service agreement signed by ${name}`)
+
+  if (agreement.custom_document_path) {
+    try {
+      await stampSignatureIntoPdf(admin, agreement.id, agreement.case_id, agreement.custom_document_path, {
+        name,
+        email: fields.email?.trim() || null,
+        pesel: fields.pesel?.trim() || null,
+        idNumber: fields.idNumber?.trim() || null,
+        signatureData: fields.signatureData,
+        ip: meta.ip || null,
+        signedAt: new Date().toISOString(),
+      })
+    } catch (e) {
+      // Signing itself is already recorded — stamping must never fail it.
+      console.error('Failed to stamp signed PDF:', e)
+    }
+  }
   return { success: true }
+}
+
+/** Appends a signature-record page to the custom agreement PDF and stores the signed copy. */
+async function stampSignatureIntoPdf(
+  admin: AdminClient,
+  agreementId: string,
+  caseId: string,
+  documentPath: string,
+  sig: {
+    name: string
+    email: string | null
+    pesel: string | null
+    idNumber: string | null
+    signatureData: string
+    ip: string | null
+    signedAt: string
+  }
+) {
+  const { data: fileData, error: dlErr } = await admin.storage
+    .from('case_attachments')
+    .download(documentPath)
+  if (dlErr || !fileData) throw new Error('Could not download original document')
+
+  const pdfDoc = await PDFDocument.load(await fileData.arrayBuffer())
+  pdfDoc.registerFontkit(fontkit)
+  const font = await pdfDoc.embedFont(new Uint8Array(Buffer.from(DEJAVU_SANS_BASE64, 'base64')))
+  const bold = font
+
+  const page = pdfDoc.addPage([595.28, 841.89]) // A4
+  const { width, height } = page.getSize()
+  const black = rgb(0.1, 0.1, 0.1)
+  const gray = rgb(0.45, 0.45, 0.45)
+  let y = height - 80
+
+  page.drawText('Electronic signature record / Zapis podpisu elektronicznego', {
+    x: 56, y, size: 16, font: bold, color: black,
+  })
+  y -= 16
+  page.drawLine({ start: { x: 56, y }, end: { x: width - 56, y }, thickness: 1, color: black })
+  y -= 32
+
+  const when = new Date(sig.signedAt).toLocaleString('en-GB', { timeZone: 'Europe/Warsaw' })
+  const lines: [string, string | null][] = [
+    ['Signed by / Podpisane przez', sig.name],
+    ['Email', sig.email],
+    ['PESEL', sig.pesel],
+    ['ID / passport no. / Nr dokumentu', sig.idNumber],
+    ['Date and time (CET) / Data i czas', when],
+    ['IP address / Adres IP', sig.ip],
+  ]
+  for (const [label, value] of lines) {
+    if (!value) continue
+    page.drawText(label, { x: 56, y, size: 9, font, color: gray })
+    page.drawText(value, { x: 240, y, size: 11, font, color: black })
+    y -= 22
+  }
+
+  y -= 10
+  const pngBytes = new Uint8Array(Buffer.from(sig.signatureData.split(',')[1] || '', 'base64'))
+  const img = await pdfDoc.embedPng(pngBytes)
+  const scale = Math.min(220 / img.width, 80 / img.height)
+  page.drawImage(img, {
+    x: 56,
+    y: y - img.height * scale,
+    width: img.width * scale,
+    height: img.height * scale,
+  })
+  y -= img.height * scale + 28
+
+  page.drawText(
+    'This page records the electronic signature applied to the preceding agreement via the',
+    { x: 56, y, size: 8.5, font, color: gray }
+  )
+  y -= 12
+  page.drawText(
+    'Foreigners.pl signing page. / Strona dokumentuje złożenie podpisu elektronicznego na',
+    { x: 56, y, size: 8.5, font, color: gray }
+  )
+  y -= 12
+  page.drawText(
+    'poprzedzającej umowie za pośrednictwem strony podpisu Foreigners.pl.',
+    { x: 56, y, size: 8.5, font, color: gray }
+  )
+
+  const signedBytes = await pdfDoc.save()
+  const signedPath = `agreements/${caseId}/signed.pdf`
+  const { error: upErr } = await admin.storage
+    .from('case_attachments')
+    .upload(signedPath, signedBytes, { contentType: 'application/pdf', upsert: true })
+  if (upErr) throw new Error('Could not upload signed document: ' + upErr.message)
+
+  await admin
+    .from('case_agreements')
+    .update({ signed_document_path: signedPath, updated_at: new Date().toISOString() })
+    .eq('id', agreementId)
 }

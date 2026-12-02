@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from 'react'
 import { getCaseAgreementData } from '@/app/actions/cases'
 import { getCompanySettings } from '@/app/actions/company'
-import { getCaseAgreementStatus, getAgreementLink, sendAgreementEmail } from '@/app/actions/agreements'
+import { getCaseAgreementStatus, getAgreementLink, sendAgreementEmail, getAgreementDocumentUrl } from '@/app/actions/agreements'
 import { logAgreementDownload } from '@/app/actions/workflow'
 import { Button } from '@/components/ui/Button'
 import { AgreementDocument, type AgreementSigner } from '@/components/AgreementDocument'
@@ -24,6 +24,8 @@ type AgreementRow = {
   signer_pesel: string | null
   signer_id_number: string | null
   signature_data: string | null
+  custom_document_path: string | null
+  signed_document_path: string | null
 } | null
 
 export default function AgreementPage({ params }: AgreementPageProps) {
@@ -35,6 +37,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const [sending, setSending] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [docUrl, setDocUrl] = useState<string | null>(null)
 
   const load = () => {
     Promise.all([
@@ -46,6 +49,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
       setCompany(companyRes.settings || {})
       setAgreement('agreement' in statusRes ? statusRes.agreement : null)
       setLoading(false)
+      getAgreementDocumentUrl(caseId).then(r => { if ('url' in r) setDocUrl(r.url ?? null) })
     })
   }
 
@@ -105,15 +109,25 @@ export default function AgreementPage({ params }: AgreementPageProps) {
     <div className="max-w-3xl mx-auto py-8 px-4 md:px-6">
       <div className="flex items-center justify-between mb-6 print:hidden">
         <h1 className="text-lg font-semibold text-[hsl(var(--color-text-primary))]">Service agreement</h1>
-        <Button onClick={print} size="sm">
-          <Printer className="w-4 h-4 mr-2" />
-          Print / Save as PDF
-        </Button>
+        <div className="flex gap-2">
+          {docUrl && (
+            <a href={docUrl} target="_blank" rel="noopener noreferrer">
+              <Button size="sm" variant="outline">Open document PDF</Button>
+            </a>
+          )}
+          <Button onClick={print} size="sm">
+            <Printer className="w-4 h-4 mr-2" />
+            Print / Save as PDF
+          </Button>
+        </div>
       </div>
 
       {/* Status panel */}
       <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-4 mb-8 print:hidden">
         {error && <p className="text-sm text-red-400 mb-3">{error}</p>}
+        {agreement?.custom_document_path && (
+          <p className="text-xs text-amber-400 mb-3">This case uses a custom agreement document{agreement?.signed_document_path ? ' — the signed copy is attached to the document PDF' : ''}.</p>
+        )}
 
         {status === 'created' && (
           <div className="flex items-start gap-3">

@@ -159,3 +159,21 @@ export async function submitAgreementSignature(
   const ua = h.get('user-agent') || null
   return signAgreement(token, fields, { ip, userAgent: ua })
 }
+
+/** Staff: signed URL for the case's agreement document (signed copy if available, else custom doc). */
+export async function getAgreementDocumentUrl(caseId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' as const }
+
+  const { data: row } = await supabase
+    .from('case_agreements')
+    .select('custom_document_path, signed_document_path, status')
+    .eq('case_id', caseId)
+    .maybeSingle()
+  const path = row?.signed_document_path || row?.custom_document_path
+  if (!path) return { url: null }
+
+  const { data } = await supabase.storage.from('case_attachments').createSignedUrl(path, 3600)
+  return { url: data?.signedUrl ?? null }
+}
