@@ -177,3 +177,40 @@ export async function getAgreementDocumentUrl(caseId: string) {
   const { data } = await supabase.storage.from('case_attachments').createSignedUrl(path, 3600)
   return { url: data?.signedUrl ?? null }
 }
+
+/** Staff: clears a signature so the agreement can be signed again (wrong signer, updated terms). */
+export async function resetCaseAgreement(caseId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' as const }
+
+  const { data: row } = await supabase
+    .from('case_agreements')
+    .select('id, status, sent_at, signer_name')
+    .eq('case_id', caseId)
+    .maybeSingle()
+  if (!row) return { error: 'No agreement on this case' }
+  if (row.status !== 'signed') return { error: 'Agreement is not signed' }
+
+  const { error } = await supabase
+    .from('case_agreements')
+    .update({
+      status: row.sent_at ? 'sent' : 'created',
+      signed_at: null,
+      signer_name: null,
+      signer_email: null,
+      signer_pesel: null,
+      signer_id_number: null,
+      signer_ip: null,
+      signer_user_agent: null,
+      signature_data: null,
+      signed_document_path: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', row.id)
+  if (error) return { error: 'Failed to reset agreement' }
+
+  await logAgreementToPresale(supabase, caseId, `Agreement signature reset by staff (was signed by ${row.signer_name || 'unknown'})`)
+  revalidatePath(`/cases/${caseId}`)
+  return { success: true }
+}

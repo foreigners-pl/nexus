@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from 'react'
 import { getCaseAgreementData } from '@/app/actions/cases'
 import { getCompanySettings } from '@/app/actions/company'
-import { getCaseAgreementStatus, getAgreementLink, sendAgreementEmail, getAgreementDocumentUrl } from '@/app/actions/agreements'
+import { getCaseAgreementStatus, getAgreementLink, sendAgreementEmail, getAgreementDocumentUrl, resetCaseAgreement } from '@/app/actions/agreements'
 import { logAgreementDownload } from '@/app/actions/workflow'
 import { Button } from '@/components/ui/Button'
 import { AgreementDocument, type AgreementSigner } from '@/components/AgreementDocument'
@@ -196,6 +196,17 @@ export default function AgreementPage({ params }: AgreementPageProps) {
                 <p>Signed by {agreement?.signer_name} on {agreement?.signed_at ? new Date(agreement.signed_at).toLocaleString() : ''}</p>
                 {(agreement?.open_count ?? 0) > 0 && <p>Link was opened {agreement!.open_count} {agreement!.open_count === 1 ? 'time' : 'times'} before signing</p>}
               </div>
+              <button
+                className="text-xs text-red-400 underline mt-3"
+                onClick={async () => {
+                  if (!confirm('Reset the signature? The signer will be able to sign again. This is logged.')) return
+                  const res = await resetCaseAgreement(caseId)
+                  if (res.error) setError(res.error)
+                  else load()
+                }}
+              >
+                Reset signature — allow re-signing
+              </button>
             </div>
           </div>
         )}
