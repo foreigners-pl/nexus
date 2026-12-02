@@ -6,6 +6,7 @@ import { findConflictingClients } from '@/app/actions/clients'
 import { MergeClientsModal } from './MergeClientsModal'
 import { AlertTriangle, ChevronLeft } from 'lucide-react'
 import { usePaneBack } from '@/lib/panes'
+import { useSmartBack } from '@/lib/use-smart-back'
 import type { Client, ContactNumber } from '@/types/database'
 
 interface ConflictingClient {
@@ -22,6 +23,7 @@ interface ClientHeaderProps {
 
 export function ClientHeader({ client, phoneNumbers, onMergeComplete }: ClientHeaderProps) {
   const paneBack = usePaneBack()
+  const smartBack = useSmartBack('/clients')
   const [conflicts, setConflicts] = useState<ConflictingClient[]>([])
   const [selectedConflict, setSelectedConflict] = useState<ConflictingClient | null>(null)
   const [showMergeModal, setShowMergeModal] = useState(false)
@@ -44,14 +46,13 @@ export function ClientHeader({ client, phoneNumbers, onMergeComplete }: ClientHe
     <>
       <header className="sticky -top-4 md:-top-6 z-40 -mx-4 md:-mx-6 -mt-4 md:-mt-6 mb-6 bg-[hsl(var(--color-surface))]/90 backdrop-blur border-b border-[hsl(var(--color-border))]">
         <div className="px-4 md:px-6 h-14 flex items-center gap-3">
-          <Link
-            href="/home"
-            onClick={paneBack ? (e) => { e.preventDefault(); paneBack() } : undefined}
+          <button
+            onClick={paneBack ?? smartBack}
             className="w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-[hsl(var(--color-text-secondary))] active:bg-[hsl(var(--color-surface-hover))] shrink-0"
             aria-label="Back to home"
           >
             <ChevronLeft className="w-6 h-6" />
-          </Link>
+          </button>
           <div className="relative shrink-0">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[hsl(var(--color-primary))] to-[hsl(var(--color-primary)/0.7)] flex items-center justify-center shadow-[0_4px_16px_rgb(0_0_0/0.25)]">
               <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">

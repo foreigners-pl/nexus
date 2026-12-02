@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import { useState, useEffect } from 'react'
 import { Navbar } from '@/components/layout/Navbar'
@@ -7,6 +7,7 @@ import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { logout } from '@/app/actions/auth'
 import { LogOut } from 'lucide-react'
 import { NotificationProvider } from '@/lib/notifications/NotificationContext'
+import { NavTracker } from '@/lib/use-smart-back'
 import { ChatProvider } from '@/lib/chat/ChatContext'
 import { QueryProvider } from '@/lib/query'
 import { PaneProvider } from '@/lib/panes'
@@ -99,7 +100,8 @@ export default function DashboardLayout({
               "ml-0", // No left margin on mobile
               isNavCollapsed ? "md:ml-16" : "md:ml-56" // Left margin on desktop
             )}>
-              <PaneProvider>{children}</PaneProvider>
+              <PaneProvider>
+      <NavTracker />{children}</PaneProvider>
             </main>
             <MobileBottomNav />
             <LastSeenHeartbeat />
