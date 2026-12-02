@@ -200,15 +200,24 @@ export default function AgreementPage({ params }: AgreementPageProps) {
         )}
       </div>
 
-      <AgreementDocument
-        clientName={clientName}
-        serviceName={serviceName}
-        totalPrice={totalPrice}
-        steps={steps}
-        date={date}
-        company={company}
-        signer={signer}
-      />
+      {docUrl ? (
+        <iframe
+          src={docUrl}
+          title="Agreement document"
+          className="w-full rounded-xl border border-[hsl(var(--color-border))] bg-white"
+          style={{ height: '80vh' }}
+        />
+      ) : (
+        <AgreementDocument
+          clientName={clientName}
+          serviceName={serviceName}
+          totalPrice={totalPrice}
+          steps={steps}
+          date={date}
+          company={company}
+          signer={signer}
+        />
+      )}
     </div>
   )
 }
