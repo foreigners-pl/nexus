@@ -5,6 +5,7 @@ import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 're
 import { sendAssistantMessage, sendAssistantVoice, getAssistantAudioUrl, type StagedFile } from '@/app/actions/assistant'
 import { createClient } from '@/lib/supabase/client'
 import { usePaneLink, usePaneStack } from '@/lib/panes'
+import { useKeyboardOffset } from '@/lib/use-keyboard-offset'
 import { Sparkles, Send, Paperclip, Zap, X, History, Mic, Play, Pause } from 'lucide-react'
 
 interface Msg {
@@ -123,6 +124,7 @@ export function AudioBubble({ path, transcript, initialUrl, fetchUrl }: { path?:
 
 /** In-app AI assistant chat — talks to Gemini with the CRM tools. */
 export function AssistantContent() {
+  const kbOffset = useKeyboardOffset()
   const [messages, setMessages] = useState<Msg[] | null>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -436,6 +438,7 @@ export function AssistantContent() {
       <div
         ref={composerRef}
         className="fixed z-40 bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 px-4 pt-2 pb-2 bg-[hsl(var(--color-background))] md:sticky md:bottom-0 md:left-auto md:right-auto md:-mx-6 md:px-6 shadow-[0_24px_0_hsl(var(--color-background))]"
+        style={kbOffset ? { bottom: kbOffset } : undefined}
       >
         {staged.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pb-2">

@@ -25,6 +25,7 @@ import {
 import { saveAttachment, getAttachmentUrl } from '@/app/actions/attachments'
 import { createClient } from '@/lib/supabase/client'
 import { usePaneNavigate } from '@/lib/panes'
+import { useKeyboardOffset } from '@/lib/use-keyboard-offset'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query'
 import { fetchCaseWorkflow } from '@/lib/data'
@@ -53,6 +54,7 @@ interface StepsPanelProps {
 }
 
 export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelProps) {
+  const kbOffset = useKeyboardOffset()
   const [steps, setSteps] = useState<CaseStep[]>([])
   const [entries, setEntries] = useState<CaseEntry[]>([])
   const [currentStepId, setCurrentStepId] = useState<string | null>(null)
@@ -741,6 +743,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
           onTouchMove={e => e.stopPropagation()}
           onTouchEnd={e => e.stopPropagation()}
           className="fixed z-40 px-4 py-2.5 bg-[hsl(var(--color-background))] max-md:left-0 max-md:right-0 max-md:bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0"
+          style={kbOffset ? { bottom: kbOffset } : undefined}
         >
           <FeedComposer stepId={viewedStep.id} {...composerProps} onSend={() => sendFeedMessage(viewedStep.id)} />
         </div>
