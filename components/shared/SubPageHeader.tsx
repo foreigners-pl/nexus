@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { usePaneBack } from '@/lib/panes'
 import { useSmartBack } from '@/lib/use-smart-back'
+import { RefreshButton } from '@/components/ui/RefreshButton'
 
 /**
  * Sticky app-bar used by sub-pages (case Process / Billing / Files, client info).
@@ -59,6 +60,7 @@ export function SubPageHeader({ backHref, title, subtitle, icon, action, titleHr
             {titleBlock}
           </div>
         )}
+        <RefreshButton className="hidden md:flex shrink-0" />
         {action}
       </div>
     </header>

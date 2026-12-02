@@ -7,6 +7,7 @@ import { MergeClientsModal } from './MergeClientsModal'
 import { AlertTriangle, ChevronLeft } from 'lucide-react'
 import { usePaneBack } from '@/lib/panes'
 import { useSmartBack } from '@/lib/use-smart-back'
+import { RefreshButton } from '@/components/ui/RefreshButton'
 import type { Client, ContactNumber } from '@/types/database'
 
 interface ConflictingClient {
@@ -89,7 +90,8 @@ export function ClientHeader({ client, phoneNumbers, onMergeComplete }: ClientHe
               </span>
             </button>
           )}
-        </div>
+        <RefreshButton className="hidden md:flex shrink-0" />
+      </div>
       </header>
 
       {showMergeModal && selectedConflict && (

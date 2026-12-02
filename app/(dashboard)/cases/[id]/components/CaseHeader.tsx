@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { usePaneBack } from '@/lib/panes'
 import { useSmartBack } from '@/lib/use-smart-back'
+import { RefreshButton } from '@/components/ui/RefreshButton'
 import type { Case, Client, ContactNumber } from '@/types/database'
 
 interface CaseHeaderProps {
@@ -65,6 +66,7 @@ export function CaseHeader({ caseData, client, clientPhoneNumbers, serviceName }
             </p>
           </div>
         )}
+        <RefreshButton className="hidden md:flex shrink-0" />
       </div>
     </header>
   )
