@@ -110,15 +110,16 @@ export default function AgreementPage({ params }: AgreementPageProps) {
       <div className="flex items-center justify-between mb-6 print:hidden">
         <h1 className="text-lg font-semibold text-[hsl(var(--color-text-primary))]">Service agreement</h1>
         <div className="flex gap-2">
-          {docUrl && (
+          {docUrl ? (
             <a href={docUrl} target="_blank" rel="noopener noreferrer">
-              <Button size="sm" variant="outline">Open document PDF</Button>
+              <Button size="sm">Open document PDF</Button>
             </a>
+          ) : (
+            <Button onClick={print} size="sm">
+              <Printer className="w-4 h-4 mr-2" />
+              Print / Save as PDF
+            </Button>
           )}
-          <Button onClick={print} size="sm">
-            <Printer className="w-4 h-4 mr-2" />
-            Print / Save as PDF
-          </Button>
         </div>
       </div>
 
@@ -200,14 +201,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
         )}
       </div>
 
-      {docUrl ? (
-        <iframe
-          src={docUrl}
-          title="Agreement document"
-          className="w-full rounded-xl border border-[hsl(var(--color-border))] bg-white"
-          style={{ height: '80vh' }}
-        />
-      ) : (
+      {!docUrl && (
         <AgreementDocument
           clientName={clientName}
           serviceName={serviceName}
