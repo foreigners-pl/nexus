@@ -63,18 +63,71 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
         reqParts && `Requests: ${reqParts}`,
       ].filter(Boolean).join(' — ')
 
-      // Bullet list matching how the assistant reports the queue —
-      // linked case first, then what it needs.
+      // Structured digest — sections mirror the app's taxonomy. Lines are
+      // clipped hard, acknowledgment-only groups compress to one line, and
+      // future work is a count in the header rather than itemized noise.
       const link = (label: string | null, caseId: string | null) =>
-        label && caseId ? `[${label}](/cases/${caseId}/progress)` : 'a case'
-      const bullets: string[] = [
-        ...toAnswer.map(q => `• Request on ${link(q.case, q.case_id)}: ${q.about || 'needs your answer'}${q.late ? ' — waiting over a day' : ''}`),
-        ...review.map(q => `• Answer on ${link(q.case, q.case_id)}: ${q.about || 'answered'} — mark it seen`),
-        ...tasks.map(t => `• Task on ${t.board || 'board'}: ${t.title}${t.due ? ` (due ${t.due})` : ''}`),
-        ...[...todayAct, ...lateAct, ...upcoming, ...undated].map(a => `• Task on ${link(a.case, a.case_id)}: ${a.what}${a.due ? ` (due ${a.due})` : ''}`),
-        ...neglected.map(c => `• Neglected case: ${link(c.case, c.case_id)} has no open tasks`),
+        label && caseId ? `[${label}](/cases/${caseId}/progress)` : (label || 'a case')
+      const firstOf = (label: string | null) =>
+        (label || '').replace(/\s*\([^)]*\)\s*$/, '').split(' ')[0] || '—'
+      const clip = (text: string | null, max = 55) => {
+        const t = (text || '').replace(/\s+/g, ' ').trim()
+        return t.length > max ? `${t.slice(0, max - 1)}…` : t
+      }
+      const names = (labels: (string | null)[], cap = 4) => {
+        const firsts = labels.map(firstOf)
+        return firsts.length > cap ? `${firsts.slice(0, cap).join(', ')} +${firsts.length - cap}` : firsts.join(', ')
+      }
+
+      const sections: string[] = []
+
+      // Tasks — today/late itemized (the actionable ones), the rest counts
+      const taskLines = [
+        ...lateAct.map(a => `• ${link(clip(a.what) || 'Task', a.case_id)} — ${firstOf(a.case)} (late)`),
+        ...todayAct.map(a => `• ${link(clip(a.what) || 'Task', a.case_id)} — ${firstOf(a.case)}`),
       ]
-      const chatText = `Morning — your queue:\n${bullets.slice(0, 8).join('\n')}${bullets.length > 8 ? `\n…and ${bullets.length - 8} more` : ''}`
+      if (taskLines.length || upcoming.length || undated.length || tasks.length) {
+        const head = [
+          n(todayAct.length, 'today'),
+          n(lateAct.length, 'late'),
+          n(upcoming.length, 'upcoming'),
+          n(undated.length, 'undated'),
+          n(tasks.length, 'board task'),
+        ].filter(Boolean).join(' · ')
+        const shown = taskLines.slice(0, 5)
+        sections.push([
+          `Tasks — ${head}`,
+          ...shown,
+          taskLines.length > 5 ? `• …and ${taskLines.length - 5} more` : '',
+        ].filter(Boolean).join('\n'))
+      }
+
+      // Requests — unanswered itemized, answered compresses to one line
+      const reqLines = [
+        ...toAnswer.filter(q => q.late).map(q => `• ${link(clip(q.about) || 'Request', q.case_id)} — ${firstOf(q.case)} (late)`),
+        ...toAnswer.filter(q => !q.late).map(q => `• ${link(clip(q.about) || 'Request', q.case_id)} — ${firstOf(q.case)}`),
+      ]
+      if (reqLines.length || review.length) {
+        const head = [
+          n(newReq, 'new'),
+          n(lateReq, 'late'),
+          n(review.length, 'answered'),
+        ].filter(Boolean).join(' · ')
+        const shown = reqLines.slice(0, 5)
+        sections.push([
+          `Requests — ${head}`,
+          ...shown,
+          reqLines.length > 5 ? `• …and ${reqLines.length - 5} more` : '',
+          review.length ? `• ${review.length} ${review.length === 1 ? 'answer' : 'answers'} to review: ${names(review.map(q => q.case))}` : '',
+        ].filter(Boolean).join('\n'))
+      }
+
+      // Neglected — always one compressed line
+      if (neglected.length) {
+        sections.push(`Neglected (${neglected.length}) — ${names(neglected.map((c: any) => c.case))}`)
+      }
+
+      const chatText = `Morning — your queue:\n\n${sections.join('\n\n')}`
 
       // Chat message too — visible without push, and proves the cron ran.
       await admin.from('bot_messages').insert({
