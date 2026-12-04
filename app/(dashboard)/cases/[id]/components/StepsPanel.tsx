@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import {
   getCaseWorkflow,
   moveToStep,
-  promoteToAction,
+  createTask,
   updateAction,
   completeAction,
   type CaseStep,
@@ -148,10 +148,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
 
   // Swiping to another step drops any in-progress message selection — the
   // select state belongs to the step it was started on.
-  useEffect(() => {
-    setSelect(null)
-  }, [viewIdx])
-
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.workflow(caseId) })
   }
@@ -164,13 +160,13 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
   const [staged, setStaged] = useState<{ id: string; name: string }[]>([])
   const [feedBusy, setFeedBusy] = useState(false)
   const [feedError, setFeedError] = useState<string | null>(null)
-  const [select, setSelect] = useState<null | { mode: 'action'; stepId: string }>(null)
   // Compose-first request flow: the Request button writes the request in
   // a popup; tapping a live request bubble reopens it — 'edit' for the
   // requester (rewrite / cancel), 'answer' for the person it's sent to.
   const [requestDialog, setRequestDialog] = useState<null | { mode: 'compose' | 'edit' | 'answer'; stepId: string; queryId?: string }>(null)
-  // Task dialog — the entry being promoted to a task (isNew) or edited
-  const [actionTarget, setActionTarget] = useState<null | { entry: CaseEntry; isNew: boolean }>(null)
+  // Task dialog — compose writes a brand-new task, edit reopens one of
+  // mine that's still open (text + deadline editable, completable)
+  const [taskDialog, setTaskDialog] = useState<null | { mode: 'compose'; stepId: string } | { mode: 'edit'; entry: CaseEntry }>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const refreshAll = () => {
@@ -252,21 +248,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
       return
     }
     refreshAll()
-  }
-
-  const startSelect = (stepId: string) => {
-    setSelect({ mode: 'action', stepId })
-  }
-
-  const cancelSelect = () => {
-    setSelect(null)
-  }
-
-  const toggleSelectEntry = (entryId: string) => {
-    // Action mode: a tap immediately opens the date/time dialog — one
-    // task per message.
-    const entry = entries.find(e => e.id === entryId)
-    if (entry) setActionTarget({ entry, isNew: entry.kind !== 'action' })
   }
 
   // Query/entry mutations apply locally first (the UI flips instantly),
@@ -425,20 +406,54 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     refreshAll()
   }
 
-  const saveTask = async (entry: CaseEntry, dueDate: string, dueTime: string) => {
+  // Compose-first task flow — mirrors the request flow. Compose creates
+  // the task message outright; tapping one of my open tasks reopens it
+  // for edits or completion.
+  const composeTask = async (stepId: string, body: string, dueDate: string, dueTime: string) => {
     if (!dueDate) { setFeedError('Pick a due date'); return }
-    const isNew = entry.kind !== 'action'
+    const tempId = `temp-${Date.now()}`
+    setFeedError(null)
+    setEntries(prev => [...prev, {
+      id: tempId,
+      case_id: caseId,
+      step_id: stepId,
+      kind: 'action',
+      body,
+      created_by: meId,
+      created_at: new Date().toISOString(),
+      due_date: dueDate,
+      due_time: dueTime || null,
+      waiting_on: null,
+      completed_at: null,
+      completed_by: null,
+      query_id: null,
+      request_part: null,
+      author: meId ? usersById[meId] ?? { display_name: 'Me', email: '' } : null,
+    }])
+    setTaskDialog(null)
+    const r = await createTask(caseId, stepId, body, dueDate, dueTime || undefined)
+    if (r.error) {
+      setEntries(prev => prev.filter(e => e.id !== tempId))
+      setFeedError(r.error)
+      return
+    }
+    if (r.entryId) {
+      setEntries(prev => prev.map(e => (e.id === tempId ? { ...e, id: r.entryId as string } : e)))
+    }
+    refreshAll()
+  }
+
+  const saveTask = async (entry: CaseEntry, body: string, dueDate: string, dueTime: string) => {
+    if (!dueDate) { setFeedError('Pick a due date'); return }
     setFeedError(null)
     setFeedBusy(true)
     const prev = patchEntries([entry.id], {
-      kind: 'action',
+      body,
       due_date: dueDate,
       due_time: dueTime || null,
     })
-    setActionTarget(null)
-    const r = isNew
-      ? await promoteToAction(entry.id, dueDate, dueTime || undefined)
-      : await updateAction(entry.id, caseId, entry.body ?? '', dueDate, undefined, dueTime || undefined)
+    setTaskDialog(null)
+    const r = await updateAction(entry.id, caseId, body, dueDate, undefined, dueTime || undefined)
     if (r.error) {
       setEntries(p => p.map(e => prev.get(e.id) ?? e))
       setFeedError(r.error)
@@ -446,7 +461,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
       return
     }
     setFeedBusy(false)
-    if (isNew) cancelSelect()
     refreshAll()
   }
 
@@ -454,7 +468,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     setFeedError(null)
     setFeedBusy(true)
     const prev = patchEntries([entry.id], { completed_at: new Date().toISOString(), completed_by: meId })
-    setActionTarget(null)
+    setTaskDialog(null)
     const r = await completeAction(entry.id, caseId)
     if (r.error) {
       setEntries(p => p.map(e => prev.get(e.id) ?? e))
@@ -610,8 +624,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     error: feedError,
     fileRef,
     onUpload: uploadFiles,
-    select,
-    onCancelSelect: cancelSelect,
   }
 
   // One full step view (header + dots + board). All steps stay mounted on
@@ -723,13 +735,11 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
             csrId={csrId}
             legalId={legalId}
             attachmentsByEntry={attachmentsByEntry}
-            select={select && select.stepId === s.id ? select : null}
             busy={feedBusy}
-            onToggleEntry={toggleSelectEntry}
-            onStartSelect={() => startSelect(s.id)}
             onOpenRequestDialog={(mode, queryId) => setRequestDialog({ mode, stepId: s.id, queryId })}
+            onComposeTask={() => setTaskDialog({ mode: 'compose', stepId: s.id })}
+            onTaskTap={(entry) => setTaskDialog({ mode: 'edit', entry })}
             onMarkSeen={markSeen}
-            onActionTap={(entry) => setActionTarget({ entry, isNew: entry.kind !== 'action' })}
           />
         </div>
       </div>
@@ -810,16 +820,19 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
         />
       )}
 
-      {/* Task date/time popup — from action-mode tap or tapping a task bubble */}
-      {actionTarget && (
+      {/* Task compose/edit popup */}
+      {taskDialog && (
         <TaskDialog
-          entry={actionTarget.entry}
-          isNew={actionTarget.isNew}
+          mode={taskDialog.mode}
+          entry={taskDialog.mode === 'edit' ? taskDialog.entry : null}
           busy={feedBusy}
           anchorRef={slideRef}
-          onSave={(d, t) => saveTask(actionTarget.entry, d, t)}
-          onComplete={() => completeTask(actionTarget.entry)}
-          onClose={() => setActionTarget(null)}
+          onSave={(body, d, t) => {
+            if (taskDialog.mode === 'compose') composeTask(taskDialog.stepId, body, d, t)
+            else saveTask((taskDialog as { mode: 'edit'; entry: CaseEntry }).entry, body, d, t)
+          }}
+          onComplete={taskDialog.mode === 'edit' ? () => completeTask((taskDialog as { mode: 'edit'; entry: CaseEntry }).entry) : undefined}
+          onClose={() => setTaskDialog(null)}
         />
       )}
     </div>
@@ -915,15 +928,13 @@ function formatDue(d: string | null, t?: string | null) {
   return t ? `${date} ${t.slice(0, 5)}` : date
 }
 
-function FeedMessage({ entry, query, attachments, mine, right, selectMode, onToggle, onActionTap, onQuestionTap }: {
+function FeedMessage({ entry, query, attachments, mine, right, onTaskTap, onQuestionTap }: {
   entry: CaseEntry
   query?: CaseQuery
   attachments: FeedAttachment[]
   mine: boolean
   right: boolean
-  selectMode: boolean
-  onToggle: () => void
-  onActionTap?: () => void
+  onTaskTap?: () => void
   onQuestionTap?: () => void
 }) {
   const author = entry.author?.display_name || entry.author?.email?.split('@')[0] || 'Someone'
@@ -933,9 +944,7 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, onTog
   const actionDone = !!entry.completed_at
   const overdue = isAction && !actionDone && entry.due_date && new Date(entry.due_date).getTime() < new Date(new Date().toDateString()).getTime()
   const live = !!query && (query.status === 'open' || query.status === 'answered')
-  const handleTap = selectMode
-    ? onToggle
-    : onQuestionTap ?? (isAction && !actionDone ? onActionTap : undefined)
+  const handleTap = onQuestionTap ?? onTaskTap
 
   const openFile = async (a: FeedAttachment) => {
     const url = await getAttachmentUrl(a.file_path)
@@ -958,9 +967,7 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, onTog
           : isAnswer && live
             ? 'border-green-500/50 bg-green-500/5'
             : 'border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))]'
-      } ${selectMode ? 'cursor-pointer' : ''} ${
-        !selectMode && (onQuestionTap || (isAction && !actionDone)) ? 'cursor-pointer' : ''
-      }`}
+      } ${handleTap ? 'cursor-pointer' : ''}`}
     >
       <div className={`flex items-baseline gap-2 ${right ? 'flex-row-reverse' : ''}`}>
         <p className="text-xs font-semibold text-[hsl(var(--color-text-primary))]">{author}</p>
@@ -1015,7 +1022,7 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, onTog
   )
 }
 
-function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attachmentsByEntry, select, busy, onToggleEntry, onStartSelect, onOpenRequestDialog, onMarkSeen, onActionTap }: {
+function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attachmentsByEntry, busy, onOpenRequestDialog, onComposeTask, onTaskTap, onMarkSeen }: {
   stepId: string
   canPost: boolean
   feed: FeedItem[]
@@ -1024,13 +1031,11 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
   csrId: string | null
   legalId: string | null
   attachmentsByEntry: Record<string, FeedAttachment[]>
-  select: { mode: 'action'; stepId: string } | null
   busy: boolean
-  onToggleEntry: (entryId: string) => void
-  onStartSelect: () => void
   onOpenRequestDialog: (mode: 'compose' | 'edit' | 'answer', queryId?: string) => void
+  onComposeTask: () => void
+  onTaskTap: (entry: CaseEntry) => void
   onMarkSeen: (queryId: string) => void
-  onActionTap: (entry: CaseEntry) => void
 }) {
   const stepQueries = Object.values(queries).filter(q => q.step_id === stepId)
   const myOpen = stepQueries.find(q => q.opened_by === meId && q.status === 'open')
@@ -1133,7 +1138,7 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
     // Deps, not every-render: a setState here must not be able to retrigger
     // the effect (infinite-loop guard). Re-measure when the feed grows or
     // the composer/request-slot above can change height.
-  }, [canPost, feed.length, select !== null, queries])
+  }, [canPost, feed.length, queries])
 
   // Open at the bottom instantly — the anchored feed means a short chat
   // sits near the composer, so landing at scrollTop 0 shows empty space.
@@ -1181,12 +1186,18 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
         // Tapping a live request bubble reopens it: the requester edits
         // or cancels, the person it's sent to writes the answer.
         const isOpenQuestion = item.entry.request_part === 'question' && q?.status === 'open'
-        const questionTap = !select && isOpenQuestion && q
+        const questionTap = isOpenQuestion && q
           ? q.opened_by === meId
             ? () => onOpenRequestDialog('edit', q.id)
             : q.assigned_to === meId
               ? () => onOpenRequestDialog('answer', q.id)
               : undefined
+          : undefined
+        // Tapping one of MY open tasks reopens it for edits/completion —
+        // only the owner manages a task.
+        const isOpenTask = item.entry.kind === 'action' && !item.entry.completed_at
+        const taskTap = isOpenTask && item.entry.created_by === meId
+          ? () => onTaskTap(item.entry)
           : undefined
         return (
           <FeedMessage
@@ -1196,10 +1207,8 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
             attachments={attachmentsByEntry[item.entry.id] || []}
             mine={item.entry.created_by === meId}
             right={alignRight(item.entry.created_by)}
-            selectMode={select !== null}
-            onToggle={() => onToggleEntry(item.entry.id)}
-            onActionTap={() => onActionTap(item.entry)}
             onQuestionTap={questionTap}
+            onTaskTap={taskTap}
           />
         )
       })())}
@@ -1211,7 +1220,7 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
       {/* Request slot — above the feed. The left button reflects request
           state (send → cancel while open → mark seen once answered); Task
           always stays accessible beside it. */}
-      {canPost && !select && (
+      {canPost && (
         <div className="space-y-2">
           <div className="flex gap-2">
             {myAnswered ? (
@@ -1230,7 +1239,7 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
                 Request
               </Button>
             )}
-            <Button variant="secondary" onClick={onStartSelect} className="flex-1 gap-2 bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25">
+            <Button variant="secondary" onClick={onComposeTask} className="flex-1 gap-2 bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25">
               <Zap className="w-4 h-4" />
               Task
             </Button>
@@ -1355,22 +1364,24 @@ function RequestDialog({ mode, busy, questionText, anchorRef, onSubmit, onCancel
   )
 }
 
-// Task dialog — set a deadline on a message (new task) or edit an open
-// task's date/time + mark it complete. On desktop it's scoped to the pane
-// column it was opened from (same rect-pinning as the composer overlay),
-// not centered on the whole viewport; mobile keeps the fullscreen sheet.
-function TaskDialog({ entry, isNew, busy, anchorRef, onSave, onComplete, onClose }: {
-  entry: CaseEntry
-  isNew: boolean
+// Task compose/edit popup — write the task text and its deadline in one
+// place. Compose creates a new task; edit reopens one of mine (text +
+// deadline editable, completable). Same rect-pinning as the composer on
+// desktop, fullscreen sheet on mobile.
+function TaskDialog({ mode, entry, busy, anchorRef, onSave, onComplete, onClose }: {
+  mode: 'compose' | 'edit'
+  entry: CaseEntry | null
   busy: boolean
   anchorRef?: RefObject<HTMLDivElement | null>
-  onSave: (dueDate: string, dueTime: string) => void
-  onComplete: () => void
+  onSave: (body: string, dueDate: string, dueTime: string) => void
+  onComplete?: () => void
   onClose: () => void
 }) {
-  const [date, setDate] = useState(entry.due_date || '')
-  const [time, setTime] = useState(entry.due_time?.slice(0, 5) || '')
+  const [text, setText] = useState(entry?.body ?? '')
+  const [date, setDate] = useState(entry?.due_date || '')
+  const [time, setTime] = useState(entry?.due_time?.slice(0, 5) || '')
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
   const inputCls = 'h-10 px-3 rounded-lg bg-[hsl(var(--color-input-bg))] border border-[hsl(var(--color-input-border))] text-sm text-[hsl(var(--color-text-primary))] outline-none'
   // Quarter-hour options — a select gives the scroll wheel on iOS and a
   // plain dropdown on desktop, instead of the native clock-dial picker.
@@ -1379,6 +1390,10 @@ function TaskDialog({ entry, isNew, busy, anchorRef, onSave, onComplete, onClose
     timeOptions.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`)
   }
   if (time && !timeOptions.includes(time)) timeOptions.push(time)
+
+  useEffect(() => {
+    if (mode === 'compose') textRef.current?.focus()
+  }, [mode])
 
   useEffect(() => {
     const measure = () => {
@@ -1411,13 +1426,16 @@ function TaskDialog({ entry, isNew, busy, anchorRef, onSave, onComplete, onClose
         onClick={e => e.stopPropagation()}
       >
         <p className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">
-          {isNew ? 'Set a task' : 'Edit task'}
+          {mode === 'compose' ? 'New task' : 'Edit task'}
         </p>
-        {entry.body && (
-          <p className="text-xs text-[hsl(var(--color-text-secondary))] line-clamp-3 rounded-lg bg-[hsl(var(--color-surface-secondary))] px-3 py-2">
-            {entry.body}
-          </p>
-        )}
+        <textarea
+          ref={textRef}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          rows={3}
+          placeholder="What needs to happen?"
+          className="w-full px-3.5 py-2.5 rounded-xl bg-[hsl(var(--color-input-bg))] border border-[hsl(var(--color-input-border))] text-sm text-[hsl(var(--color-text-primary))] placeholder:text-[hsl(var(--color-text-muted))] outline-none resize-none"
+        />
         <div className="flex gap-2">
           <input type="date" value={date} onChange={e => setDate(e.target.value)} className={`${inputCls} flex-1`} />
           <select value={time} onChange={e => setTime(e.target.value)} className={`${inputCls} w-24`}>
@@ -1427,15 +1445,15 @@ function TaskDialog({ entry, isNew, busy, anchorRef, onSave, onComplete, onClose
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy} className="flex-1">
-            Cancel
+            Close
           </Button>
-          {!isNew && (
+          {onComplete && (
             <Button onClick={onComplete} disabled={busy} className="flex-1 bg-green-600 hover:bg-green-700">
               Complete
             </Button>
           )}
-          <Button onClick={() => onSave(date, time)} disabled={busy || !date} className="flex-1">
-            {isNew ? 'Set task' : 'Save'}
+          <Button onClick={() => onSave(text.trim(), date, time)} disabled={busy || !date || !text.trim()} className="flex-1">
+            {mode === 'compose' ? 'Set task' : 'Save'}
           </Button>
         </div>
       </div>
@@ -1446,7 +1464,7 @@ function TaskDialog({ entry, isNew, busy, anchorRef, onSave, onComplete, onClose
 // Shared composer body — rendered inside the mobile fixed overlay and in
 // the desktop sticky slot. Switches to select-mode controls when the owner
 // step is picking request/answer messages.
-function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, error, fileRef, onUpload, onSend, select, onCancelSelect }: {
+function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, error, fileRef, onUpload, onSend }: {
   stepId: string
   text: string
   setText: (v: string) => void
@@ -1457,10 +1475,7 @@ function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, err
   fileRef: RefObject<HTMLInputElement | null>
   onUpload: (files: FileList | null) => void
   onSend: () => void
-  select: { mode: 'action'; stepId: string } | null
-  onCancelSelect: () => void
 }) {
-  const selecting = !!select && select.stepId === stepId
   const textRef = useRef<HTMLTextAreaElement>(null)
 
   // Grow the field with content up to ~4 lines, then scroll inside it.
@@ -1476,19 +1491,6 @@ function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, err
     t.style.height = `${next}px`
     t.style.overflowY = next >= 110 ? 'auto' : 'hidden'
   }, [text])
-
-  if (selecting) {
-    return (
-      <div className="space-y-2">
-        <p className="text-xs text-[hsl(var(--color-text-secondary))]">
-          Tap a message to turn it into a task
-        </p>
-        <Button variant="secondary" onClick={onCancelSelect} disabled={busy} className="w-full">
-          Cancel
-        </Button>
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-2">

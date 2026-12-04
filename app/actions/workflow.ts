@@ -875,6 +875,36 @@ export async function createAction(caseId: string, body: string, dueDate: string
 }
 
 /** Turn an existing feed message into a task — same entry, gains a deadline. */
+export async function createTask(caseId: string, stepId: string, body: string, dueDate: string, dueTime?: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+  const trimmed = body.trim()
+  if (!trimmed) return { error: 'Write the task first' }
+  if (!dueDate) return { error: 'Due date is required' }
+
+  const { data: entry, error } = await supabase.from('case_entries').insert({
+    case_id: caseId,
+    step_id: stepId,
+    kind: 'action',
+    body: trimmed,
+    created_by: user.id,
+    due_date: dueDate,
+    due_time: dueTime || null,
+  }).select('id').single()
+  if (error || !entry) return { error: 'Failed to create task' }
+
+  const ctx = await getCaseNotifyContext(caseId)
+  await notifyUsers(ctx.recipients.filter(id => id !== user.id), {
+    kind: 'deadline',
+    title: `New task on ${ctx.caseLabel}`,
+    body: `${trimmed} — due ${new Date(dueDate).toLocaleDateString()}`,
+    link: `/cases/${caseId}/progress/${entry.id}`,
+    caseId,
+  })
+  return { success: true, entryId: entry.id }
+}
+
 export async function promoteToAction(entryId: string, dueDate: string, dueTime?: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -913,12 +943,20 @@ export async function completeAction(entryId: string, caseId: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
+  const { data: task } = await supabase
+    .from('case_entries')
+    .select('created_by')
+    .eq('id', entryId)
+    .eq('kind', 'action')
+    .is('completed_at', null)
+    .single()
+  if (!task) return { error: 'Task not found or already completed' }
+  if (task.created_by !== user.id) return { error: 'Only the person who set the task can complete it' }
+
   const { error } = await supabase
     .from('case_entries')
     .update({ completed_at: new Date().toISOString(), completed_by: user.id })
     .eq('id', entryId)
-    .eq('kind', 'action')
-    .is('completed_at', null)
 
   if (error) return { error: 'Failed to complete task' }
 
@@ -941,9 +979,10 @@ export async function updateAction(entryId: string, caseId: string, body: string
 
   const { data: old } = await supabase
     .from('case_entries')
-    .select('due_date, due_time')
+    .select('due_date, due_time, created_by')
     .eq('id', entryId)
     .single()
+  if (old && old.created_by !== user.id) return { error: 'Only the person who set the task can edit it' }
 
   const { error } = await supabase
     .from('case_entries')
