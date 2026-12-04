@@ -912,7 +912,7 @@ function formatDue(d: string | null, t?: string | null) {
   return t ? `${date} ${t.slice(0, 5)}` : date
 }
 
-function FeedMessage({ entry, query, attachments, mine, right, onTaskTap, onQuestionTap }: {
+function FeedMessage({ entry, query, attachments, mine, right, onTaskTap, onQuestionTap, lit }: {
   entry: CaseEntry
   query?: CaseQuery
   attachments: FeedAttachment[]
@@ -920,6 +920,7 @@ function FeedMessage({ entry, query, attachments, mine, right, onTaskTap, onQues
   right: boolean
   onTaskTap?: () => void
   onQuestionTap?: () => void
+  lit?: boolean
 }) {
   const author = entry.author?.display_name || entry.author?.email?.split('@')[0] || 'Someone'
   const isQuestion = entry.request_part === 'question'
@@ -927,7 +928,7 @@ function FeedMessage({ entry, query, attachments, mine, right, onTaskTap, onQues
   const isAction = entry.kind === 'action'
   const actionDone = !!entry.completed_at
   const overdue = isAction && !actionDone && entry.due_date && new Date(entry.due_date).getTime() < new Date(new Date().toDateString()).getTime()
-  const live = !!query && (query.status === 'open' || query.status === 'answered')
+  const live = !!query && (query.status === 'open' || query.status === 'answered' || lit)
   const handleTap = onQuestionTap ?? onTaskTap
 
   const openFile = async (a: FeedAttachment) => {
@@ -1021,6 +1022,11 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
   onTaskTap: (entry: CaseEntry) => void
 }) {
   const stepQueries = Object.values(queries).filter(q => q.step_id === stepId)
+  // The newest request thread keeps its colors permanently — the feed
+  // always shows where the ball is; only older threads fade to grey.
+  const latestLitId = stepQueries
+    .filter(q => q.status !== 'cancelled')
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0]?.id
   const myOpen = stepQueries.find(q => q.opened_by === meId && q.status === 'open')
   const toAnswer = stepQueries.find(q => q.assigned_to === meId && q.status === 'open')
 
@@ -1191,6 +1197,7 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
             right={alignRight(item.entry.created_by)}
             onQuestionTap={questionTap}
             onTaskTap={taskTap}
+            lit={!!q && q.id === latestLitId}
           />
         )
       })())}
