@@ -92,7 +92,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       // Tasks — subcategories only when non-empty
       const taskSubs: string[] = []
       if (todayAct.length) taskSubs.push('Today:', ...todayAct.map(taskBullet))
-      if (lateAct.length) taskSubs.push('Late:', ...lateAct.map(a => `${taskBullet(a)} (late)`))
+      if (lateAct.length) taskSubs.push('Late:', ...lateAct.map(a => `${taskBullet(a)}`))
       if (upcoming.length) taskSubs.push('Upcoming:', ...upcoming.map(taskBullet))
       if (undated.length) taskSubs.push('Undated:', ...undated.map(taskBullet))
       if (tasks.length) taskSubs.push('Board:', ...tasks.map(t => `• ${clip(t.title) || 'Task'}${t.board ? ` — ${t.board}` : ''}`))
