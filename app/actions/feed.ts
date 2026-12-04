@@ -69,8 +69,8 @@ export async function postStepMessage(caseId: string, stepId: string, body: stri
 
 /**
  * Send a request on this step: creates the question message and the
- * request in one go. Blocked while that user has an unanswered open
- * request or an unmarked answer on this step.
+ * request in one go. Blocked while that user has an open request on
+ * this step.
  */
 export async function sendStepRequest(caseId: string, stepId: string, body: string) {
   const supabase = await createClient()
@@ -84,18 +84,18 @@ export async function sendStepRequest(caseId: string, stepId: string, body: stri
   const assignedTo = isCsr ? ctx.assignedTo : ctx.csrId
   if (!assignedTo) return { error: isCsr ? 'No lawyer assigned to this case yet' : 'No CSR assigned to this case' }
 
-  // Gate: one live request per step per requester
+  // Gate: one open request per step per requester. Answered ones don't
+  // block — acknowledging them happens in the requests list, never here.
   const { data: live } = await supabase
     .from('case_queries')
     .select('id, status')
     .eq('case_id', caseId)
     .eq('step_id', stepId)
     .eq('opened_by', user.id)
-    .in('status', ['open', 'answered'])
-    .is('seen_at', null)
+    .eq('status', 'open')
     .limit(1)
   if (live && live.length > 0) {
-    return { error: live[0].status === 'answered' ? 'Mark the answer as seen first' : 'You already have an open request on this step' }
+    return { error: 'You already have an open request on this step' }
   }
 
   const { data: query, error } = await supabase.from('case_queries').insert({

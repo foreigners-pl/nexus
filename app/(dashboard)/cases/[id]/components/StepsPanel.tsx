@@ -20,7 +20,6 @@ import {
   sendStepRequest,
   answerStepRequest,
   editStepRequest,
-  markRequestSeen,
   cancelStepRequest,
 } from '@/app/actions/feed'
 import { saveAttachment, getAttachmentUrl } from '@/app/actions/attachments'
@@ -379,20 +378,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     refreshAll()
   }
 
-  const markSeen = async (queryId: string) => {
-    const prev = queries[queryId]
-    if (!prev) return
-    const now = new Date().toISOString()
-    setQueries(q => ({ ...q, [queryId]: { ...prev, status: 'closed', seen_at: now, seen_by: meId, closed_at: now } }))
-    const r = await markRequestSeen(queryId)
-    if (r.error) {
-      setQueries(q => ({ ...q, [queryId]: prev }))
-      setFeedError(r.error)
-      return
-    }
-    refreshAll()
-  }
-
   const cancelRequest = async (queryId: string) => {
     const prev = queries[queryId]
     if (!prev) return
@@ -739,7 +724,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
             onOpenRequestDialog={(mode, queryId) => setRequestDialog({ mode, stepId: s.id, queryId })}
             onComposeTask={() => setTaskDialog({ mode: 'compose', stepId: s.id })}
             onTaskTap={(entry) => setTaskDialog({ mode: 'edit', entry })}
-            onMarkSeen={markSeen}
           />
         </div>
       </div>
@@ -1022,7 +1006,7 @@ function FeedMessage({ entry, query, attachments, mine, right, onTaskTap, onQues
   )
 }
 
-function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attachmentsByEntry, busy, onOpenRequestDialog, onComposeTask, onTaskTap, onMarkSeen }: {
+function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attachmentsByEntry, busy, onOpenRequestDialog, onComposeTask, onTaskTap }: {
   stepId: string
   canPost: boolean
   feed: FeedItem[]
@@ -1035,11 +1019,9 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
   onOpenRequestDialog: (mode: 'compose' | 'edit' | 'answer', queryId?: string) => void
   onComposeTask: () => void
   onTaskTap: (entry: CaseEntry) => void
-  onMarkSeen: (queryId: string) => void
 }) {
   const stepQueries = Object.values(queries).filter(q => q.step_id === stepId)
   const myOpen = stepQueries.find(q => q.opened_by === meId && q.status === 'open')
-  const myAnswered = stepQueries.find(q => q.opened_by === meId && q.status === 'answered' && !q.seen_at)
   const toAnswer = stepQueries.find(q => q.assigned_to === meId && q.status === 'open')
 
   // Bubble side: participants see their own messages right / others left.
@@ -1223,12 +1205,7 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
       {canPost && (
         <div className="space-y-2">
           <div className="flex gap-2">
-            {myAnswered ? (
-              <Button onClick={() => onMarkSeen(myAnswered.id)} disabled={busy} className="flex-1 gap-2 bg-green-600 hover:bg-green-700">
-                <CheckCheck className="w-4 h-4" />
-                Mark as seen
-              </Button>
-            ) : myOpen ? (
+            {myOpen ? (
               <Button variant="secondary" onClick={() => onOpenRequestDialog('edit', myOpen.id)} className="flex-1 gap-2 bg-amber-400/15 border-amber-400/40 text-amber-400 hover:bg-amber-400/25">
                 <MessageSquare className="w-4 h-4" />
                 Your request…
