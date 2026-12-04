@@ -8,6 +8,7 @@ import { useNotifications } from '@/lib/notifications/NotificationContext'
 import { useChat } from '@/lib/chat/ChatContext'
 import { getMyAccess } from '@/app/actions/access'
 import { logout } from '@/app/actions/auth'
+import { useKeyboardOffset } from '@/lib/use-keyboard-offset'
 
 // Icons - same as Navbar but slightly smaller for mobile
 const icons = {
@@ -74,6 +75,7 @@ const moreItems = [
 ]
 
 export function MobileBottomNav() {
+  const kbOffset = useKeyboardOffset()
   const pathname = usePathname()
   const [canAdmin, setCanAdmin] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -139,7 +141,10 @@ export function MobileBottomNav() {
         </>
       )}
 
-      <nav className="md:hidden shrink-0 bg-[hsl(var(--color-surface))] border-t border-[hsl(var(--color-border))] safe-area-bottom">
+      <nav
+        className="md:hidden shrink-0 bg-[hsl(var(--color-surface))] border-t border-[hsl(var(--color-border))] safe-area-bottom"
+        style={kbOffset ? { display: 'none' } : undefined}
+      >
         <div className="flex items-center justify-around h-16">
           {navItems.map((item) => {
             const isActive = pathname === item.href ||
