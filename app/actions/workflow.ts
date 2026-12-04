@@ -1023,6 +1023,10 @@ export interface MissingActionCase {
   case_code: string | null
   client_name: string | null
   step_name: string | null
+  /** When the neglect started — the last action's completion, or the
+   *  case's creation if it never had one. Approximate: doesn't account
+   *  for actions closed before the case entered service steps. */
+  neglected_since: string | null
 }
 
 /**
@@ -1036,7 +1040,7 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
 
   const { data: rows, error } = await supabase
     .from('cases')
-    .select('id, case_code, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+    .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
     .or(`assigned_to.eq.${user.id},csr_id.eq.${user.id}`)
 
   if (error) return { cases: [], error: error.message }
@@ -1059,17 +1063,32 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
     .in('case_id', eligible.map((c: any) => c.id))
 
   const hasAction = new Set((openActions || []).map(r => r.case_id))
+  const neglected = eligible.filter((c: any) => !hasAction.has(c.id))
+
+  // Neglect started when the case's last action was closed — or at case
+  // creation if it never had one.
+  const { data: closedActions } = await supabase
+    .from('case_entries')
+    .select('case_id, completed_at')
+    .eq('kind', 'action')
+    .not('completed_at', 'is', null)
+    .in('case_id', neglected.map((c: any) => c.id))
+    .order('completed_at', { ascending: false })
+  const lastClosed = new Map<string, string>()
+  for (const r of closedActions || []) {
+    if (!lastClosed.has(r.case_id)) lastClosed.set(r.case_id, r.completed_at)
+  }
+
   return {
-    cases: eligible
-      .filter((c: any) => !hasAction.has(c.id))
-      .map((c: any) => ({
-        case_id: c.id,
-        case_code: c.case_code ?? null,
-        client_name: c.clients
-          ? [c.clients.first_name, c.clients.last_name].filter(Boolean).join(' ')
-          : null,
-        step_name: c.step?.name ?? null,
-      })),
+    cases: neglected.map((c: any) => ({
+      case_id: c.id,
+      case_code: c.case_code ?? null,
+      client_name: c.clients
+        ? [c.clients.first_name, c.clients.last_name].filter(Boolean).join(' ')
+        : null,
+      step_name: c.step?.name ?? null,
+      neglected_since: lastClosed.get(c.id) ?? c.created_at ?? null,
+    })),
   }
 }
 

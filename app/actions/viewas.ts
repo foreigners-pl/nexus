@@ -136,7 +136,7 @@ export async function getViewAsActionsData(userId: string) {
 
   const { data } = await supabase
     .from('case_entries')
-    .select('id, body, due_date, waiting_on, case_id, step_id, cases!inner(case_code, clients(first_name, last_name))')
+    .select('id, body, due_date, due_time, waiting_on, case_id, step_id, cases!inner(case_code, clients(first_name, last_name))')
     .eq('kind', 'action')
     .eq('created_by', t.id)
     .is('completed_at', null)
@@ -145,6 +145,7 @@ export async function getViewAsActionsData(userId: string) {
     id: a.id,
     body: a.body,
     due_date: a.due_date,
+    due_time: a.due_time ?? null,
     waiting_on: a.waiting_on,
     case_id: a.case_id,
     step_id: a.step_id ?? null,
@@ -154,7 +155,7 @@ export async function getViewAsActionsData(userId: string) {
 
   const { data: rows } = await supabase
     .from('cases')
-    .select('id, case_code, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+    .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
     .or(`assigned_to.eq.${t.id},csr_id.eq.${t.id}`)
   const eligible = (rows || []).filter((c: any) =>
     c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
@@ -168,11 +169,24 @@ export async function getViewAsActionsData(userId: string) {
       .is('completed_at', null)
       .in('case_id', eligible.map((c: any) => c.id))
     const has = new Set((open || []).map((r: any) => r.case_id))
-    missing = eligible.filter((c: any) => !has.has(c.id)).map((c: any) => ({
+    const neglected = eligible.filter((c: any) => !has.has(c.id))
+    const { data: closedActs } = await supabase
+      .from('case_entries')
+      .select('case_id, completed_at')
+      .eq('kind', 'action')
+      .not('completed_at', 'is', null)
+      .in('case_id', neglected.map((c: any) => c.id))
+      .order('completed_at', { ascending: false })
+    const lastClosed = new Map<string, string>()
+    for (const r of closedActs || []) {
+      if (!lastClosed.has(r.case_id)) lastClosed.set(r.case_id, r.completed_at)
+    }
+    missing = neglected.map((c: any) => ({
       case_id: c.id,
       case_code: c.case_code ?? null,
       client_name: clientOf(c),
       step_name: c.step?.name ?? null,
+      neglected_since: lastClosed.get(c.id) ?? c.created_at ?? null,
     }))
   }
 

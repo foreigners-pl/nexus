@@ -33,6 +33,20 @@ function deadlineParts(dateStr: string, timeStr?: string | null) {
   return { label, time: timeStr ? timeStr.slice(0, 5) : null, style, diffDays }
 }
 
+// Compact neglect duration: hours under a day, days under two weeks,
+// weeks under two months, months beyond.
+function neglectedFor(since: string | null) {
+  if (!since) return '—'
+  const hours = (Date.now() - new Date(since).getTime()) / 3600000
+  if (hours < 1) return '<1h'
+  if (hours < 24) return `${Math.floor(hours)}h`
+  const days = hours / 24
+  if (days < 14) return `${Math.floor(days)}d`
+  const weeks = days / 7
+  if (weeks < 8) return `${Math.floor(weeks)}w`
+  return `${Math.floor(days / 30)}mo`
+}
+
 function MissingActionRow({ item }: { item: MissingActionCase }) {
   const prefetchWorkflow = usePrefetchWorkflow()
   const paneLink = usePaneLink(`/cases/${item.case_id}/progress`)
@@ -55,7 +69,7 @@ function MissingActionRow({ item }: { item: MissingActionCase }) {
           </p>
         </div>
         <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 bg-amber-400/10 text-amber-400">
-          Neglected
+          {neglectedFor(item.neglected_since)}
         </span>
         <ChevronRight className="w-4 h-4 text-[hsl(var(--color-text-muted))] shrink-0" />
       </Link>

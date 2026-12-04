@@ -593,7 +593,7 @@ export async function fetchMyOpenActions() {
 
   const { data } = await supabase
     .from('case_entries')
-    .select('id, body, due_date, waiting_on, case_id, step_id, cases!inner(case_code, clients(first_name, last_name))')
+    .select('id, body, due_date, due_time, waiting_on, case_id, step_id, cases!inner(case_code, clients(first_name, last_name))')
     .eq('kind', 'action')
     .eq('created_by', me)
     .is('completed_at', null)
@@ -604,6 +604,7 @@ export async function fetchMyOpenActions() {
       id: a.id,
       body: a.body,
       due_date: a.due_date,
+      due_time: a.due_time ?? null,
       waiting_on: a.waiting_on,
       case_id: a.case_id,
       step_id: a.step_id ?? null,
@@ -621,7 +622,7 @@ export async function fetchCasesMissingActions() {
 
   const { data: rows } = await supabase
     .from('cases')
-    .select('id, case_code, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+    .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
     .or(`assigned_to.eq.${me},csr_id.eq.${me}`)
 
   const eligible = (rows || []).filter((c: any) =>
@@ -642,17 +643,32 @@ export async function fetchCasesMissingActions() {
     .in('case_id', eligible.map((c: any) => c.id))
 
   const hasAction = new Set((openActions || []).map(r => r.case_id))
+  const neglected = eligible.filter((c: any) => !hasAction.has(c.id))
+
+  // Neglect started when the case's last action was closed — or at case
+  // creation if it never had one.
+  const { data: closedActions } = await supabase
+    .from('case_entries')
+    .select('case_id, completed_at')
+    .eq('kind', 'action')
+    .not('completed_at', 'is', null)
+    .in('case_id', neglected.map((c: any) => c.id))
+    .order('completed_at', { ascending: false })
+  const lastClosed = new Map<string, string>()
+  for (const r of closedActions || []) {
+    if (!lastClosed.has(r.case_id)) lastClosed.set(r.case_id, r.completed_at)
+  }
+
   return {
-    cases: eligible
-      .filter((c: any) => !hasAction.has(c.id))
-      .map((c: any) => ({
-        case_id: c.id,
-        case_code: c.case_code ?? null,
-        client_name: c.clients
-          ? [c.clients.first_name, c.clients.last_name].filter(Boolean).join(' ')
-          : null,
-        step_name: c.step?.name ?? null,
-      })),
+    cases: neglected.map((c: any) => ({
+      case_id: c.id,
+      case_code: c.case_code ?? null,
+      client_name: c.clients
+        ? [c.clients.first_name, c.clients.last_name].filter(Boolean).join(' ')
+        : null,
+      step_name: c.step?.name ?? null,
+      neglected_since: lastClosed.get(c.id) ?? c.created_at ?? null,
+    })),
   }
 }
 
