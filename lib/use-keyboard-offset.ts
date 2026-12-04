@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react'
 //   pan-aware (iOS panning already does part of the lifting job)
 // - keyboardOpen: pan-independent detection — true while the keyboard
 //   is up even if Safari panned the page enough to cancel the overlap
-export function useKeyboardOffset(): { offset: number; keyboardOpen: boolean } {
-  const [state, setState] = useState({ offset: 0, keyboardOpen: false })
+export function useKeyboardOffset(): { offset: number; keyboardOpen: boolean; visibleTop: number; visibleBottom: number } {
+  const [state, setState] = useState({ offset: 0, keyboardOpen: false, visibleTop: 0, visibleBottom: 0 })
 
   useEffect(() => {
     const vv = window.visualViewport
@@ -25,6 +25,11 @@ export function useKeyboardOffset(): { offset: number; keyboardOpen: boolean } {
       setState({
         offset: overlap > 80 ? Math.round(overlap) : 0,
         keyboardOpen,
+        // Visible region in layout-viewport coords — fixed containers can
+        // pad themselves by exactly these amounts to center within what
+        // the user actually sees while the keyboard is up.
+        visibleTop: keyboardOpen ? Math.round(vv.offsetTop) : 0,
+        visibleBottom: keyboardOpen ? Math.round(overlap) : 0,
       })
     }
 

@@ -1266,6 +1266,7 @@ function RequestDialog({ mode, busy, questionText, anchorRef, onSubmit, onCancel
   onCancelRequest?: () => void
   onClose: () => void
 }) {
+  const { keyboardOpen, visibleTop, visibleBottom } = useKeyboardOffset()
   const [text, setText] = useState(mode === 'edit' ? questionText : '')
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -1298,7 +1299,12 @@ function RequestDialog({ mode, busy, questionText, anchorRef, onSubmit, onCancel
   return (
     <div
       className="fixed z-50 flex items-center justify-center p-4 bg-black/60"
-      style={rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : { inset: 0 }}
+      style={{
+        ...(rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : { inset: 0 }),
+        // Keyboard open: shrink the centering box to the visible region —
+        // the dialog centers in the space above the keyboard, not behind it
+        ...(keyboardOpen ? { paddingTop: visibleTop + 16, paddingBottom: visibleBottom + 16 } : {}),
+      }}
       onClick={onClose}
     >
       <div
@@ -1354,6 +1360,7 @@ function TaskDialog({ mode, entry, busy, anchorRef, onSave, onComplete, onClose 
   onComplete?: () => void
   onClose: () => void
 }) {
+  const { keyboardOpen, visibleTop, visibleBottom } = useKeyboardOffset()
   const [text, setText] = useState(entry?.body ?? '')
   const [date, setDate] = useState(entry?.due_date || '')
   const [time, setTime] = useState(entry?.due_time?.slice(0, 5) || '')
@@ -1395,7 +1402,12 @@ function TaskDialog({ mode, entry, busy, anchorRef, onSave, onComplete, onClose 
   return (
     <div
       className="fixed z-50 flex items-center justify-center p-4 bg-black/60"
-      style={rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : { inset: 0 }}
+      style={{
+        ...(rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : { inset: 0 }),
+        // Keyboard open: shrink the centering box to the visible region —
+        // the dialog centers in the space above the keyboard, not behind it
+        ...(keyboardOpen ? { paddingTop: visibleTop + 16, paddingBottom: visibleBottom + 16 } : {}),
+      }}
       onClick={onClose}
     >
       <div
