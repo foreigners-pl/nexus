@@ -80,52 +80,33 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       }
 
       const sections: string[] = []
-
-      // Tasks — today/late itemized (the actionable ones), the rest counts
-      const taskLines = [
-        ...lateAct.map(a => `• ${link(clip(a.what) || 'Task', a.case_id)} — ${firstOf(a.case)} (late)`),
-        ...todayAct.map(a => `• ${link(clip(a.what) || 'Task', a.case_id)} — ${firstOf(a.case)}`),
-      ]
-      if (taskLines.length || upcoming.length || undated.length || tasks.length) {
-        const head = [
-          n(todayAct.length, 'today'),
-          n(lateAct.length, 'late'),
-          n(upcoming.length, 'upcoming'),
-          n(undated.length, 'undated'),
-          n(tasks.length, 'board task'),
-        ].filter(Boolean).join(' · ')
-        const shown = taskLines.slice(0, 5)
-        sections.push([
-          `Tasks — ${head}`,
-          ...shown,
-          taskLines.length > 5 ? `• …and ${taskLines.length - 5} more` : '',
-        ].filter(Boolean).join('\n'))
+      const shortCase = (label: string | null) => {
+        const l = (label || '')
+        const code = (l.match(/\(([^)]*)\)\s*$/) || [])[1] || ''
+        const first = l.replace(/\s*\([^)]*\)\s*$/, '').split(' ')[0] || 'case'
+        return code ? `${first} (${code})` : first
       }
+      const taskBullet = (a: any) => `• ${link(clip(a.what) || 'Task', a.case_id)} — ${firstOf(a.case)}`
+      const reqBullet = (q: any) => `• ${link(clip(q.about) || 'Request', q.case_id)} — ${firstOf(q.case)}`
 
-      // Requests — unanswered itemized, answered compresses to one line
-      const reqLines = [
-        ...toAnswer.filter(q => q.late).map(q => `• ${link(clip(q.about) || 'Request', q.case_id)} — ${firstOf(q.case)} (late)`),
-        ...toAnswer.filter(q => !q.late).map(q => `• ${link(clip(q.about) || 'Request', q.case_id)} — ${firstOf(q.case)}`),
-      ]
-      if (reqLines.length || review.length) {
-        const head = [
-          n(newReq, 'new'),
-          n(lateReq, 'late'),
-          review.length ? `${review.length} answered` : '',
-        ].filter(Boolean).join(' · ')
-        const shown = reqLines.slice(0, 5)
-        sections.push([
-          `Requests — ${head}`,
-          ...shown,
-          reqLines.length > 5 ? `• …and ${reqLines.length - 5} more` : '',
-          review.length ? `• ${review.length} ${review.length === 1 ? 'answer' : 'answers'} to review: ${names(review.map(q => q.case))}` : '',
-        ].filter(Boolean).join('\n'))
-      }
+      // Tasks — subcategories only when non-empty
+      const taskSubs: string[] = []
+      if (todayAct.length) taskSubs.push('Today:', ...todayAct.map(taskBullet))
+      if (lateAct.length) taskSubs.push('Late:', ...lateAct.map(a => `${taskBullet(a)} (late)`))
+      if (upcoming.length) taskSubs.push('Upcoming:', ...upcoming.map(taskBullet))
+      if (undated.length) taskSubs.push('Undated:', ...undated.map(taskBullet))
+      if (tasks.length) taskSubs.push('Board:', ...tasks.map(t => `• ${clip(t.title) || 'Task'}${t.board ? ` — ${t.board}` : ''}`))
+      if (neglected.length) taskSubs.push('Neglected:', ...neglected.map((c: any) => `• ${link(shortCase(c.case), c.case_id)}`))
+      if (taskSubs.length) sections.push(['Tasks', ...taskSubs].join('\n'))
 
-      // Neglected — always one compressed line
-      if (neglected.length) {
-        sections.push(`Neglected (${neglected.length}) — ${names(neglected.map((c: any) => c.case))}`)
-      }
+      // Requests — same treatment, everything clickable
+      const lateQ = toAnswer.filter(q => q.late)
+      const newQ = toAnswer.filter(q => !q.late)
+      const reqSubs: string[] = []
+      if (newQ.length) reqSubs.push('New:', ...newQ.map(reqBullet))
+      if (lateQ.length) reqSubs.push('Late:', ...lateQ.map(reqBullet))
+      if (review.length) reqSubs.push('Answered:', ...review.map(reqBullet))
+      if (reqSubs.length) sections.push(['Requests', ...reqSubs].join('\n'))
 
       const chatText = `Morning — your queue:\n\n${sections.join('\n\n')}`
 
