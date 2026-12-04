@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 
 // iOS Safari doesn't resize the layout viewport when the on-screen keyboard
 // opens — fixed bottom elements end up hidden behind it, and Safari then
-// pan/scrolls the page erratically trying to reveal the focused input,
-// which is the "jumpy zoomed-out" experience. The fix: measure the overlap
-// through visualViewport and lift fixed composers by exactly that much.
+// pan/scrolls the page erratically trying to reveal the focused input.
 //
-// Returns keyboard overlap in px — 0 when the keyboard is closed.
-export function useKeyboardOffset(): number {
-  const [offset, setOffset] = useState(0)
+// Returns:
+// - offset: how much of the layout viewport bottom is actually covered,
+//   pan-aware (iOS panning already does part of the lifting job)
+// - keyboardOpen: pan-independent detection — true while the keyboard
+//   is up even if Safari panned the page enough to cancel the overlap
+export function useKeyboardOffset(): { offset: number; keyboardOpen: boolean } {
+  const [state, setState] = useState({ offset: 0, keyboardOpen: false })
 
   useEffect(() => {
     const vv = window.visualViewport
@@ -17,9 +19,13 @@ export function useKeyboardOffset(): number {
     const measure = () => {
       // overlap = how much of the layout viewport is covered at the bottom
       const overlap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
-      // ignore tiny deltas from toolbar collapse — only the keyboard
-      // shrinks the viewport by a large amount
-      setOffset(overlap > 80 ? Math.round(overlap) : 0)
+      // keyboard presence ignores the pan: the visual viewport shrink alone
+      // tells us the keyboard is up (toolbar collapse is small, keyboard is big)
+      const keyboardOpen = window.innerHeight - vv.height > 150
+      setState({
+        offset: overlap > 80 ? Math.round(overlap) : 0,
+        keyboardOpen,
+      })
     }
 
     measure()
@@ -33,5 +39,5 @@ export function useKeyboardOffset(): number {
     }
   }, [])
 
-  return offset
+  return state
 }

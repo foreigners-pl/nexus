@@ -75,7 +75,7 @@ const moreItems = [
 ]
 
 export function MobileBottomNav() {
-  const kbOffset = useKeyboardOffset()
+  const { offset: kbOffset, keyboardOpen } = useKeyboardOffset()
   const pathname = usePathname()
   const [canAdmin, setCanAdmin] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -143,7 +143,7 @@ export function MobileBottomNav() {
 
       <nav
         className="md:hidden shrink-0 bg-[hsl(var(--color-surface))] border-t border-[hsl(var(--color-border))] safe-area-bottom"
-        style={kbOffset ? { display: 'none' } : undefined}
+        style={keyboardOpen ? { display: 'none' } : undefined}
       >
         <div className="flex items-center justify-around h-16">
           {navItems.map((item) => {

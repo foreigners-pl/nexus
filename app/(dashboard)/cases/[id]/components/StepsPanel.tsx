@@ -54,7 +54,7 @@ interface StepsPanelProps {
 }
 
 export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelProps) {
-  const kbOffset = useKeyboardOffset()
+  const { offset: kbOffset, keyboardOpen } = useKeyboardOffset()
   const [steps, setSteps] = useState<CaseStep[]>([])
   const [entries, setEntries] = useState<CaseEntry[]>([])
   const [currentStepId, setCurrentStepId] = useState<string | null>(null)

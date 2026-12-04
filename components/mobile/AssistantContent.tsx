@@ -124,7 +124,7 @@ export function AudioBubble({ path, transcript, initialUrl, fetchUrl }: { path?:
 
 /** In-app AI assistant chat — talks to Gemini with the CRM tools. */
 export function AssistantContent() {
-  const kbOffset = useKeyboardOffset()
+  const { offset: kbOffset, keyboardOpen } = useKeyboardOffset()
   const [messages, setMessages] = useState<Msg[] | null>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
