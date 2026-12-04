@@ -77,35 +77,67 @@ function TaskRow({ task }: { task: Task }) {
   )
 }
 
+// Countdown chip for unanswered requests: 24h budget from creation,
+// then it flips to lateness. Sub-hour precision at the edges only.
+function countdownChip(since: string) {
+  const hours = (Date.now() - new Date(since).getTime()) / 3600000
+  if (hours < 24) {
+    const left = 24 - hours
+    const label = left >= 1 ? `${Math.ceil(left)}h remaining` : `${Math.max(Math.round(left * 60), 1)}m remaining`
+    return { label, cls: 'bg-blue-400/10 text-blue-400' }
+  }
+  const late = hours - 24
+  const label = late >= 48
+    ? `${Math.floor(late / 24)}d late`
+    : late >= 1
+      ? `${Math.floor(late)}h late`
+      : `${Math.max(Math.round(late * 60), 1)}m late`
+  return { label, cls: 'bg-red-500/10 text-red-400' }
+}
+
 function QueryRow({ query }: { query: MyQuery }) {
-  const paneLink = usePaneLink(
+  const queryClient = useQueryClient()
+  const { onClick: paneClick, ...paneLink } = usePaneLink(
     query.step_id
       ? `/cases/${query.case_id}/progress?s=${query.step_id}`
       : `/cases/${query.case_id}/progress`
   )
+  const isAnswered = query.needs_me === 'seen'
+  const chip = !isAnswered ? countdownChip(query.pending_since ?? query.created_at) : null
+
+  // No per-row mark button — opening the answer IS seeing it. Fire and
+  // forget; the row leaves the list on the next refetch, and the history
+  // toggle below can always dig it back up.
+  const markSeenOnOpen = () => {
+    if (!isAnswered) return
+    markRequestSeen(query.id).then(() => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.requests })
+    })
+  }
+
+  const clientLabel = [query.client_name, query.case_code].filter(Boolean).join(' · ') || 'Case'
   return (
     <li>
       <Link
         {...paneLink}
+        onClick={(e) => { markSeenOnOpen(); paneClick?.(e) }}
         className="flex items-center gap-3 px-4 py-3.5 active:bg-[hsl(var(--color-surface-hover))]"
       >
-        <MessageSquare className={`w-4 h-4 shrink-0 ${query.needs_me === 'respond' ? 'text-blue-400' : 'text-green-400'}`} />
+        <MessageSquare className={`w-4 h-4 shrink-0 ${isAnswered ? 'text-green-400' : 'text-blue-400'}`} />
         <div className="flex-1 min-w-0">
           <p className="text-[15px] font-medium text-[hsl(var(--color-text-primary))] truncate">
-            {query.preview || 'Request'}
+            {clientLabel}
           </p>
           <p className="text-xs text-[hsl(var(--color-text-secondary))] mt-0.5 truncate">
-            {query.client_name || query.case_code || 'Case'}
+            {query.preview || 'Request'}
             {query.step_name && ` · ${query.step_name}`}
           </p>
         </div>
-        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
-          query.needs_me === 'respond'
-            ? 'bg-blue-400/10 text-blue-400'
-            : 'bg-green-500/10 text-green-400'
-        }`}>
-          {query.needs_me === 'respond' ? 'Reply needed' : 'Mark as seen'}
-        </span>
+        {chip && (
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${chip.cls}`}>
+            {chip.label}
+          </span>
+        )}
         <ChevronRight className="w-4 h-4 text-[hsl(var(--color-text-muted))] shrink-0" />
       </Link>
     </li>
