@@ -205,7 +205,8 @@ export async function runTool(supabase: Supabase, me: BotUser, name: string, arg
       const dated = (data || []).filter((a: any) => a.due_date)
       // Same buckets as the Actions page.
       const late = dated.filter((a: any) => new Date(a.due_date).getTime() < today.getTime()).map(row)
-      const upcoming = dated.filter((a: any) => new Date(a.due_date).getTime() >= today.getTime()).map(row)
+      const todayList = dated.filter((a: any) => new Date(a.due_date).getTime() === today.getTime()).map(row)
+      const upcoming = dated.filter((a: any) => new Date(a.due_date).getTime() > today.getTime()).map(row)
       const undated = (data || []).filter((a: any) => !a.due_date).map(row)
 
       // Neglected = my cases (CSR or legal, past presale, not completed) with
@@ -225,7 +226,7 @@ export async function runTool(supabase: Supabase, me: BotUser, name: string, arg
         neglected = eligible.filter((c: any) => !has.has(c.id))
           .map((c: any) => ({ case: caseLabel(c), case_id: c.id, step: c.step?.name ?? null }))
       }
-      return { late, upcoming, undated, neglected_cases: neglected }
+      return { today: todayList, late, upcoming, undated, neglected_cases: neglected }
     }
 
     case 'list_notifications': {

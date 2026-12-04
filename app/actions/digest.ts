@@ -31,24 +31,37 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       const toAnswer = (req?.to_answer || []) as any[]
       const review = (req?.answered_awaiting_seen || []) as any[]
       const tasks = (req?.tasks || []) as any[]
+      const todayAct = (act?.today || []) as any[]
       const lateAct = (act?.late || []) as any[]
       const upcoming = (act?.upcoming || []) as any[]
       const undated = (act?.undated || []) as any[]
       const neglected = (act?.neglected_cases || []) as any[]
-      const total = toAnswer.length + review.length + tasks.length + lateAct.length + upcoming.length + undated.length + neglected.length
+      const total = toAnswer.length + review.length + tasks.length + todayAct.length + lateAct.length + upcoming.length + undated.length + neglected.length
       if (!total) { skipped++; continue }
 
       const n = (x: number, s: string, p?: string) => x ? `${x} ${x === 1 ? s : (p ?? s + 's')}` : null
-      const body = [
-        n(toAnswer.filter(q => q.late).length, 'late request'),
-        n(toAnswer.filter(q => !q.late).length, 'new request'),
-        n(review.length, 'answer to review'),
+      // Grouped taxonomy — matches the in-app Tasks/Requests pages:
+      // Tasks: today / late / neglected (+ upcoming/undated when present)
+      // Requests: new / late / answered
+      const newReq = toAnswer.filter(q => !q.late).length
+      const lateReq = toAnswer.filter(q => q.late).length
+      const taskParts = [
+        n(todayAct.length, 'today'),
+        n(lateAct.length, 'late'),
+        n(neglected.length, 'neglected', 'neglected'),
+        n(upcoming.length, 'upcoming'),
+        n(undated.length, 'undated'),
         n(tasks.length, 'board task'),
-        n(lateAct.length, 'late task'),
-        n(upcoming.length, 'upcoming task'),
-        n(undated.length, 'undated task'),
-        n(neglected.length, 'neglected case'),
       ].filter(Boolean).join(' · ')
+      const reqParts = [
+        n(newReq, 'new'),
+        n(lateReq, 'late'),
+        n(review.length, 'answered'),
+      ].filter(Boolean).join(' · ')
+      const body = [
+        taskParts && `Tasks: ${taskParts}`,
+        reqParts && `Requests: ${reqParts}`,
+      ].filter(Boolean).join(' — ')
 
       // Bullet list matching how the assistant reports the queue —
       // linked case first, then what it needs.
@@ -58,7 +71,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
         ...toAnswer.map(q => `• Request on ${link(q.case, q.case_id)}: ${q.about || 'needs your answer'}${q.late ? ' — waiting over a day' : ''}`),
         ...review.map(q => `• Answer on ${link(q.case, q.case_id)}: ${q.about || 'answered'} — mark it seen`),
         ...tasks.map(t => `• Task on ${t.board || 'board'}: ${t.title}${t.due ? ` (due ${t.due})` : ''}`),
-        ...[...lateAct, ...upcoming, ...undated].map(a => `• Task on ${link(a.case, a.case_id)}: ${a.what}${a.due ? ` (due ${a.due})` : ''}`),
+        ...[...todayAct, ...lateAct, ...upcoming, ...undated].map(a => `• Task on ${link(a.case, a.case_id)}: ${a.what}${a.due ? ` (due ${a.due})` : ''}`),
         ...neglected.map(c => `• Neglected case: ${link(c.case, c.case_id)} has no open tasks`),
       ]
       const chatText = `Morning — your queue:\n${bullets.slice(0, 8).join('\n')}${bullets.length > 8 ? `\n…and ${bullets.length - 8} more` : ''}`

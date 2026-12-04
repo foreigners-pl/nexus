@@ -307,25 +307,33 @@ export async function nudgeUser(userId: string): Promise<{ ok?: boolean; summary
   const newReq = toAnswer.length - lateReq
   const review = (req?.answered_awaiting_seen || []).length
   const tasks = (req?.tasks || []).length
+  const todayAct = (act?.today || []).length
   const lateAct = (act?.late || []).length
   const upcoming = (act?.upcoming || []).length
   const undated = (act?.undated || []).length
   const neglected = (act?.neglected_cases || []).length
-  const total = newReq + lateReq + review + tasks + lateAct + upcoming + undated + neglected
+  const total = newReq + lateReq + review + tasks + todayAct + lateAct + upcoming + undated + neglected
   if (!total) return { error: `${t.display_name} is all clear — nothing to nudge about` }
 
   const n = (x: number, s: string, p?: string) => x ? `${x} ${x === 1 ? s : (p ?? s + 's')}` : null
-  const parts = [
-    n(lateReq, 'late request'),
-    n(newReq, 'new request'),
-    n(review, 'answer to review'),
+  // Same grouped taxonomy as the morning digest / in-app pages
+  const taskParts = [
+    n(todayAct, 'today'),
+    n(lateAct, 'late'),
+    neglected ? `${neglected} neglected` : null,
+    n(upcoming, 'upcoming'),
+    n(undated, 'undated'),
     n(tasks, 'board task'),
-    n(lateAct, 'late task'),
-    n(upcoming, 'upcoming task'),
-    n(undated, 'undated task'),
-    n(neglected, 'neglected case'),
-  ].filter(Boolean) as string[]
-  const summary = parts.join(', ')
+  ].filter(Boolean).join(' · ')
+  const reqParts = [
+    n(newReq, 'new'),
+    n(lateReq, 'late'),
+    n(review, 'answered'),
+  ].filter(Boolean).join(' · ')
+  const summary = [
+    taskParts && `tasks: ${taskParts}`,
+    reqParts && `requests: ${reqParts}`,
+  ].filter(Boolean).join(' — ')
 
   const text = `${access.name} asked me to nudge you — here's where things stand: ${summary}. Want help clearing any of these?`
   await supabase.from('bot_messages').insert({ user_id: t.id, role: 'model', text })
