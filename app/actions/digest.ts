@@ -111,7 +111,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
         const head = [
           n(newReq, 'new'),
           n(lateReq, 'late'),
-          n(review.length, 'answered'),
+          review.length ? `${review.length} answered` : '',
         ].filter(Boolean).join(' · ')
         const shown = reqLines.slice(0, 5)
         sections.push([
