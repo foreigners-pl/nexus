@@ -19,6 +19,7 @@ import {
   postStepMessage,
   sendStepRequest,
   answerStepRequest,
+  editStepRequest,
   markRequestSeen,
   cancelStepRequest,
 } from '@/app/actions/feed'
@@ -149,7 +150,6 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
   // select state belongs to the step it was started on.
   useEffect(() => {
     setSelect(null)
-    setSelectedIds(new Set())
   }, [viewIdx])
 
   const refresh = () => {
@@ -164,8 +164,11 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
   const [staged, setStaged] = useState<{ id: string; name: string }[]>([])
   const [feedBusy, setFeedBusy] = useState(false)
   const [feedError, setFeedError] = useState<string | null>(null)
-  const [select, setSelect] = useState<null | { mode: 'request' | 'answer' | 'action'; stepId: string; queryId?: string }>(null)
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [select, setSelect] = useState<null | { mode: 'action'; stepId: string }>(null)
+  // Compose-first request flow: the Request button writes the request in
+  // a popup; tapping a live request bubble reopens it — 'edit' for the
+  // requester (rewrite / cancel), 'answer' for the person it's sent to.
+  const [requestDialog, setRequestDialog] = useState<null | { mode: 'compose' | 'edit' | 'answer'; stepId: string; queryId?: string }>(null)
   // Task dialog — the entry being promoted to a task (isNew) or edited
   const [actionTarget, setActionTarget] = useState<null | { entry: CaseEntry; isNew: boolean }>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -251,30 +254,19 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     refreshAll()
   }
 
-  const startSelect = (mode: 'request' | 'answer' | 'action', stepId: string, queryId?: string) => {
-    setSelect({ mode, stepId, queryId })
-    setSelectedIds(new Set())
+  const startSelect = (stepId: string) => {
+    setSelect({ mode: 'action', stepId })
   }
 
   const cancelSelect = () => {
     setSelect(null)
-    setSelectedIds(new Set())
   }
 
   const toggleSelectEntry = (entryId: string) => {
-    // Action mode: a tap immediately opens the date/time dialog — no
-    // multi-select, one task per message.
-    if (select?.mode === 'action') {
-      const entry = entries.find(e => e.id === entryId)
-      if (entry) setActionTarget({ entry, isNew: entry.kind !== 'action' })
-      return
-    }
-    setSelectedIds(prev => {
-      const n = new Set(prev)
-      if (n.has(entryId)) n.delete(entryId)
-      else n.add(entryId)
-      return n
-    })
+    // Action mode: a tap immediately opens the date/time dialog — one
+    // task per message.
+    const entry = entries.find(e => e.id === entryId)
+    if (entry) setActionTarget({ entry, isNew: entry.kind !== 'action' })
   }
 
   // Query/entry mutations apply locally first (the UI flips instantly),
@@ -286,71 +278,122 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     return before
   }
 
-  const confirmSelect = async () => {
-    if (!select || selectedIds.size === 0) return
-    const mode = select.mode
-    const stepId = select.stepId
-    const queryId = select.queryId
-    const ids = [...selectedIds]
+  // Compose-first request flow — each mutation creates its own feed
+  // message. Optimistic temp entry + query render instantly, then swap
+  // to the real ids when the server confirms; rollback on failure.
+  const sendRequest = async (stepId: string, body: string) => {
     const now = new Date().toISOString()
+    const tempEntryId = `temp-${Date.now()}`
     const tempQueryId = `temp-q-${Date.now()}`
+    const isCsr = meId === csrId
     setFeedError(null)
+    setEntries(prev => [...prev, {
+      id: tempEntryId,
+      case_id: caseId,
+      step_id: stepId,
+      kind: 'note',
+      body,
+      created_by: meId,
+      created_at: now,
+      due_date: null,
+      waiting_on: null,
+      completed_at: null,
+      completed_by: null,
+      query_id: tempQueryId,
+      request_part: 'question',
+      author: meId ? usersById[meId] ?? { display_name: 'Me', email: '' } : null,
+    }])
+    setQueries(q => ({ ...q, [tempQueryId]: {
+      id: tempQueryId,
+      case_id: caseId,
+      step_id: stepId,
+      opened_by: meId,
+      assigned_to: isCsr ? legalId : csrId,
+      direction: isCsr ? 'csr_to_legal' : 'legal_to_csr',
+      status: 'open',
+      created_at: now,
+      closed_at: null,
+      answered_at: null,
+      answered_by: null,
+      seen_at: null,
+      seen_by: null,
+    } }))
+    setRequestDialog(null)
 
-    let prevEntries: Map<string, CaseEntry>
-    let prevQuery: CaseQuery | undefined
-    if (mode === 'request') {
-      const isCsr = meId === csrId
-      const optimisticQuery: CaseQuery = {
-        id: tempQueryId,
-        case_id: caseId,
-        step_id: stepId,
-        opened_by: meId,
-        assigned_to: isCsr ? legalId : csrId,
-        direction: isCsr ? 'csr_to_legal' : 'legal_to_csr',
-        status: 'open',
-        created_at: now,
-        closed_at: null,
-        answered_at: null,
-        answered_by: null,
-        seen_at: null,
-        seen_by: null,
-      }
-      prevEntries = patchEntries(ids, { request_part: 'question', query_id: tempQueryId })
-      setQueries(q => ({ ...q, [tempQueryId]: optimisticQuery }))
-    } else {
-      prevQuery = queries[queryId!]
-      prevEntries = patchEntries(ids, { request_part: 'answer', query_id: queryId })
-      if (prevQuery) {
-        setQueries(q => ({ ...q, [queryId!]: { ...prevQuery!, status: 'answered', answered_at: now, answered_by: meId } }))
-      }
-    }
-    cancelSelect()
-
-    const r = mode === 'request'
-      ? await sendStepRequest(caseId, stepId, ids)
-      : await answerStepRequest(queryId!, ids)
-
+    const r = await sendStepRequest(caseId, stepId, body)
     if (r.error) {
-      setEntries(prev => prev.map(e => prevEntries.get(e.id) ?? e))
-      if (mode === 'request') {
-        setQueries(q => { const n = { ...q }; delete n[tempQueryId]; return n })
-      } else if (prevQuery) {
-        setQueries(q => ({ ...q, [queryId!]: prevQuery! }))
-      }
+      setEntries(prev => prev.filter(e => e.id !== tempEntryId))
+      setQueries(q => { const n = { ...q }; delete n[tempQueryId]; return n })
       setFeedError(r.error)
       return
     }
-    // Swap the temp query for the real id so highlights stay wired until refetch
-    if (mode === 'request' && 'queryId' in r && r.queryId) {
+    if (r.queryId && r.entryId) {
+      const realQ = r.queryId as string
+      const realE = r.entryId as string
       setQueries(q => {
         const temp = q[tempQueryId]
         if (!temp) return q
         const n = { ...q }
         delete n[tempQueryId]
-        n[r.queryId as string] = { ...temp, id: r.queryId as string }
+        n[realQ] = { ...temp, id: realQ }
         return n
       })
-      setEntries(prev => prev.map(e => (e.query_id === tempQueryId ? { ...e, query_id: r.queryId as string } : e)))
+      setEntries(prev => prev.map(e => (e.id === tempEntryId ? { ...e, id: realE, query_id: realQ } : e)))
+    }
+    refreshAll()
+  }
+
+  const answerRequest = async (queryId: string, stepId: string, body: string) => {
+    const now = new Date().toISOString()
+    const tempEntryId = `temp-${Date.now()}`
+    const prevQuery = queries[queryId]
+    setFeedError(null)
+    setEntries(prev => [...prev, {
+      id: tempEntryId,
+      case_id: caseId,
+      step_id: stepId,
+      kind: 'note',
+      body,
+      created_by: meId,
+      created_at: now,
+      due_date: null,
+      waiting_on: null,
+      completed_at: null,
+      completed_by: null,
+      query_id: queryId,
+      request_part: 'answer',
+      author: meId ? usersById[meId] ?? { display_name: 'Me', email: '' } : null,
+    }])
+    if (prevQuery) {
+      setQueries(q => ({ ...q, [queryId]: { ...prevQuery, status: 'answered', answered_at: now, answered_by: meId } }))
+    }
+    setRequestDialog(null)
+
+    const r = await answerStepRequest(queryId, body)
+    if (r.error) {
+      setEntries(prev => prev.filter(e => e.id !== tempEntryId))
+      if (prevQuery) setQueries(q => ({ ...q, [queryId]: prevQuery }))
+      setFeedError(r.error)
+      return
+    }
+    if (r.entryId) {
+      setEntries(prev => prev.map(e => (e.id === tempEntryId ? { ...e, id: r.entryId as string } : e)))
+    }
+    refreshAll()
+  }
+
+  const editRequest = async (queryId: string, body: string) => {
+    const target = entries.find(e => e.query_id === queryId && e.request_part === 'question')
+    setFeedError(null)
+    setRequestDialog(null)
+    if (!target) return
+    const prevBody = target.body
+    setEntries(prev => prev.map(e => (e.id === target.id ? { ...e, body } : e)))
+    const r = await editStepRequest(queryId, body)
+    if (r.error) {
+      setEntries(prev => prev.map(e => (e.id === target.id ? { ...e, body: prevBody } : e)))
+      setFeedError(r.error)
+      return
     }
     refreshAll()
   }
@@ -568,9 +611,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     fileRef,
     onUpload: uploadFiles,
     select,
-    selectedCount: selectedIds.size,
     onCancelSelect: cancelSelect,
-    onConfirmSelect: confirmSelect,
   }
 
   // One full step view (header + dots + board). All steps stay mounted on
@@ -683,12 +724,11 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
             legalId={legalId}
             attachmentsByEntry={attachmentsByEntry}
             select={select && select.stepId === s.id ? select : null}
-            selectedIds={selectedIds}
             busy={feedBusy}
             onToggleEntry={toggleSelectEntry}
-            onStartSelect={(mode, queryId) => startSelect(mode, s.id, queryId)}
+            onStartSelect={() => startSelect(s.id)}
+            onOpenRequestDialog={(mode, queryId) => setRequestDialog({ mode, stepId: s.id, queryId })}
             onMarkSeen={markSeen}
-            onCancelRequest={cancelRequest}
             onActionTap={(entry) => setActionTarget({ entry, isNew: entry.kind !== 'action' })}
           />
         </div>
@@ -747,6 +787,27 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
         >
           <FeedComposer stepId={viewedStep.id} {...composerProps} onSend={() => sendFeedMessage(viewedStep.id)} />
         </div>
+      )}
+
+      {/* Request compose/edit/answer popup */}
+      {requestDialog && (
+        <RequestDialog
+          mode={requestDialog.mode}
+          busy={feedBusy}
+          anchorRef={slideRef}
+          questionText={
+            requestDialog.queryId
+              ? entries.find(e => e.query_id === requestDialog.queryId && e.request_part === 'question')?.body ?? ''
+              : ''
+          }
+          onSubmit={(text) => {
+            if (requestDialog.mode === 'compose') sendRequest(requestDialog.stepId, text)
+            else if (requestDialog.mode === 'answer') answerRequest(requestDialog.queryId!, requestDialog.stepId, text)
+            else editRequest(requestDialog.queryId!, text)
+          }}
+          onCancelRequest={requestDialog.mode === 'edit' && requestDialog.queryId ? () => { setRequestDialog(null); cancelRequest(requestDialog.queryId!) } : undefined}
+          onClose={() => setRequestDialog(null)}
+        />
       )}
 
       {/* Task date/time popup — from action-mode tap or tapping a task bubble */}
@@ -854,17 +915,16 @@ function formatDue(d: string | null, t?: string | null) {
   return t ? `${date} ${t.slice(0, 5)}` : date
 }
 
-function FeedMessage({ entry, query, attachments, mine, right, selectMode, actionMode, selected, onToggle, onActionTap }: {
+function FeedMessage({ entry, query, attachments, mine, right, selectMode, onToggle, onActionTap, onQuestionTap }: {
   entry: CaseEntry
   query?: CaseQuery
   attachments: FeedAttachment[]
   mine: boolean
   right: boolean
   selectMode: boolean
-  actionMode?: boolean
-  selected: boolean
   onToggle: () => void
   onActionTap?: () => void
+  onQuestionTap?: () => void
 }) {
   const author = entry.author?.display_name || entry.author?.email?.split('@')[0] || 'Someone'
   const isQuestion = entry.request_part === 'question'
@@ -873,8 +933,9 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, actio
   const actionDone = !!entry.completed_at
   const overdue = isAction && !actionDone && entry.due_date && new Date(entry.due_date).getTime() < new Date(new Date().toDateString()).getTime()
   const live = !!query && (query.status === 'open' || query.status === 'answered')
-  const tappable = selectMode ? (mine || actionMode) : (isAction && !actionDone)
-  const handleTap = selectMode ? (tappable ? onToggle : undefined) : (isAction && !actionDone ? onActionTap : undefined)
+  const handleTap = selectMode
+    ? onToggle
+    : onQuestionTap ?? (isAction && !actionDone ? onActionTap : undefined)
 
   const openFile = async (a: FeedAttachment) => {
     const url = await getAttachmentUrl(a.file_path)
@@ -897,10 +958,8 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, actio
           : isAnswer && live
             ? 'border-green-500/50 bg-green-500/5'
             : 'border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))]'
-      } ${selectMode ? (tappable ? 'cursor-pointer' : 'opacity-50') : ''} ${
-        !selectMode && isAction && !actionDone ? 'cursor-pointer' : ''
-      } ${
-        selected ? 'ring-2 ring-[hsl(var(--color-primary))]' : ''
+      } ${selectMode ? 'cursor-pointer' : ''} ${
+        !selectMode && (onQuestionTap || (isAction && !actionDone)) ? 'cursor-pointer' : ''
       }`}
     >
       <div className={`flex items-baseline gap-2 ${right ? 'flex-row-reverse' : ''}`}>
@@ -932,13 +991,6 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, actio
               Answer
             </span>
           )}
-          {selectMode && mine && !actionMode && (
-            <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-              selected ? 'border-[hsl(var(--color-primary))] bg-[hsl(var(--color-primary))]' : 'border-[hsl(var(--color-text-muted))]'
-            }`}>
-              {selected && <Check className="w-3 h-3 text-white" />}
-            </span>
-          )}
         </span>
       </div>
       {entry.body && (
@@ -963,7 +1015,7 @@ function FeedMessage({ entry, query, attachments, mine, right, selectMode, actio
   )
 }
 
-function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attachmentsByEntry, select, selectedIds, busy, onToggleEntry, onStartSelect, onMarkSeen, onCancelRequest, onActionTap }: {
+function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attachmentsByEntry, select, busy, onToggleEntry, onStartSelect, onOpenRequestDialog, onMarkSeen, onActionTap }: {
   stepId: string
   canPost: boolean
   feed: FeedItem[]
@@ -972,13 +1024,12 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
   csrId: string | null
   legalId: string | null
   attachmentsByEntry: Record<string, FeedAttachment[]>
-  select: { mode: 'request' | 'answer' | 'action'; stepId: string; queryId?: string } | null
-  selectedIds: Set<string>
+  select: { mode: 'action'; stepId: string } | null
   busy: boolean
   onToggleEntry: (entryId: string) => void
-  onStartSelect: (mode: 'request' | 'answer' | 'action', queryId?: string) => void
+  onStartSelect: () => void
+  onOpenRequestDialog: (mode: 'compose' | 'edit' | 'answer', queryId?: string) => void
   onMarkSeen: (queryId: string) => void
-  onCancelRequest: (queryId: string) => void
   onActionTap: (entry: CaseEntry) => void
 }) {
   const stepQueries = Object.values(queries).filter(q => q.step_id === stepId)
@@ -1125,21 +1176,33 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
     <div className="space-y-2">
       {feed.map(item => item.kind === 'event' ? (
         <EventLine key={item.key} icon={item.icon} text={item.text} at={item.at} />
-      ) : (
-        <FeedMessage
-          key={item.key}
-          entry={item.entry}
-          query={item.entry.query_id ? queries[item.entry.query_id] : undefined}
-          attachments={attachmentsByEntry[item.entry.id] || []}
-          mine={item.entry.created_by === meId}
-          right={alignRight(item.entry.created_by)}
-          selectMode={select !== null}
-          actionMode={select?.mode === 'action'}
-          selected={selectedIds.has(item.entry.id)}
-          onToggle={() => onToggleEntry(item.entry.id)}
-          onActionTap={() => onActionTap(item.entry)}
-        />
-      ))}
+      ) : (() => {
+        const q = item.entry.query_id ? queries[item.entry.query_id] : undefined
+        // Tapping a live request bubble reopens it: the requester edits
+        // or cancels, the person it's sent to writes the answer.
+        const isOpenQuestion = item.entry.request_part === 'question' && q?.status === 'open'
+        const questionTap = !select && isOpenQuestion && q
+          ? q.opened_by === meId
+            ? () => onOpenRequestDialog('edit', q.id)
+            : q.assigned_to === meId
+              ? () => onOpenRequestDialog('answer', q.id)
+              : undefined
+          : undefined
+        return (
+          <FeedMessage
+            key={item.key}
+            entry={item.entry}
+            query={q}
+            attachments={attachmentsByEntry[item.entry.id] || []}
+            mine={item.entry.created_by === meId}
+            right={alignRight(item.entry.created_by)}
+            selectMode={select !== null}
+            onToggle={() => onToggleEntry(item.entry.id)}
+            onActionTap={() => onActionTap(item.entry)}
+            onQuestionTap={questionTap}
+          />
+        )
+      })())}
     </div>
   )
 
@@ -1157,25 +1220,25 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
                 Mark as seen
               </Button>
             ) : myOpen ? (
-              <Button variant="secondary" onClick={() => onCancelRequest(myOpen.id)} disabled={busy} className="flex-1 gap-2 text-red-400 hover:text-red-300">
-                <X className="w-4 h-4" />
-                Cancel request
+              <Button variant="secondary" onClick={() => onOpenRequestDialog('edit', myOpen.id)} className="flex-1 gap-2 bg-amber-400/15 border-amber-400/40 text-amber-400 hover:bg-amber-400/25">
+                <MessageSquare className="w-4 h-4" />
+                Your request…
               </Button>
             ) : (
-              <Button variant="secondary" onClick={() => onStartSelect('request')} className="flex-1 gap-2 bg-amber-400/15 border-amber-400/40 text-amber-400 hover:bg-amber-400/25">
+              <Button variant="secondary" onClick={() => onOpenRequestDialog('compose')} className="flex-1 gap-2 bg-amber-400/15 border-amber-400/40 text-amber-400 hover:bg-amber-400/25">
                 <MessageSquare className="w-4 h-4" />
                 Request
               </Button>
             )}
-            <Button variant="secondary" onClick={() => onStartSelect('action')} className="flex-1 gap-2 bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25">
+            <Button variant="secondary" onClick={onStartSelect} className="flex-1 gap-2 bg-blue-500/15 border-blue-500/40 text-blue-400 hover:bg-blue-500/25">
               <Zap className="w-4 h-4" />
               Task
             </Button>
           </div>
           {toAnswer && (
-            <Button onClick={() => onStartSelect('answer', toAnswer.id)} className="w-full gap-2">
+            <Button onClick={() => onOpenRequestDialog('answer', toAnswer.id)} className="w-full gap-2">
               <CornerDownRight className="w-4 h-4" />
-              Close request
+              Answer request
             </Button>
           )}
         </div>
@@ -1201,6 +1264,93 @@ function StepFeed({ stepId, canPost, feed, queries, meId, csrId, legalId, attach
           flush on the input and the last message can scroll clear.
           Mobile only — desktop's region fills to the overlay edge. */}
       {canPost && <div ref={tailRef} className="md:hidden" style={{ height: tailH }} />}
+    </div>
+  )
+}
+
+// Request compose/edit/answer popup — the heart of the compose-first
+// request flow. Same rect-pinning as the composer/TaskDialog on desktop
+// (scoped to the pane column), fullscreen sheet on mobile.
+function RequestDialog({ mode, busy, questionText, anchorRef, onSubmit, onCancelRequest, onClose }: {
+  mode: 'compose' | 'edit' | 'answer'
+  busy: boolean
+  questionText: string
+  anchorRef?: RefObject<HTMLDivElement | null>
+  onSubmit: (text: string) => void
+  onCancelRequest?: () => void
+  onClose: () => void
+}) {
+  const [text, setText] = useState(mode === 'edit' ? questionText : '')
+  const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    textRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    const measure = () => {
+      if (window.innerWidth < 768) { setRect(null); return }
+      let scroller = anchorRef?.current?.parentElement ?? null
+      while (scroller && scroller !== document.body) {
+        const oy = getComputedStyle(scroller).overflowY
+        if (oy === 'auto' || oy === 'scroll') break
+        scroller = scroller.parentElement
+      }
+      if (!scroller || scroller === document.body) { setRect(null); return }
+      const r = scroller.getBoundingClientRect()
+      setRect({ left: r.left, top: r.top, width: r.width, height: r.height })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [anchorRef])
+
+  const title = mode === 'compose' ? 'New request' : mode === 'edit' ? 'Your request' : 'Answer the request'
+  const submitLabel = mode === 'compose' ? 'Send request' : mode === 'edit' ? 'Save changes' : 'Send answer'
+
+  return (
+    <div
+      className="fixed z-50 flex items-center justify-center p-4 bg-black/60"
+      style={rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : { inset: 0 }}
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-4 space-y-3"
+        onClick={e => e.stopPropagation()}
+      >
+        <p className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">{title}</p>
+        {mode === 'answer' && questionText && (
+          <p className="text-xs text-[hsl(var(--color-text-secondary))] line-clamp-4 rounded-lg bg-amber-400/10 border border-amber-400/30 px-3 py-2 whitespace-pre-wrap">
+            {questionText}
+          </p>
+        )}
+        <textarea
+          ref={textRef}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          rows={4}
+          placeholder={mode === 'answer' ? 'Write the answer…' : 'What do you need?'}
+          className="w-full px-3.5 py-2.5 rounded-xl bg-[hsl(var(--color-input-bg))] border border-[hsl(var(--color-input-border))] text-sm text-[hsl(var(--color-text-primary))] placeholder:text-[hsl(var(--color-text-muted))] outline-none resize-none"
+        />
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={busy} className="flex-1">
+            Close
+          </Button>
+          <Button onClick={() => onSubmit(text.trim())} disabled={busy || !text.trim()} className="flex-1">
+            {submitLabel}
+          </Button>
+        </div>
+        {onCancelRequest && (
+          <button
+            onClick={onCancelRequest}
+            disabled={busy}
+            className="w-full text-center text-xs font-medium text-red-400 hover:text-red-300 py-1 disabled:opacity-40"
+          >
+            Cancel this request
+          </button>
+        )}
+      </div>
     </div>
   )
 }
@@ -1296,7 +1446,7 @@ function TaskDialog({ entry, isNew, busy, anchorRef, onSave, onComplete, onClose
 // Shared composer body — rendered inside the mobile fixed overlay and in
 // the desktop sticky slot. Switches to select-mode controls when the owner
 // step is picking request/answer messages.
-function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, error, fileRef, onUpload, onSend, select, selectedCount, onCancelSelect, onConfirmSelect }: {
+function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, error, fileRef, onUpload, onSend, select, onCancelSelect }: {
   stepId: string
   text: string
   setText: (v: string) => void
@@ -1307,10 +1457,8 @@ function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, err
   fileRef: RefObject<HTMLInputElement | null>
   onUpload: (files: FileList | null) => void
   onSend: () => void
-  select: { mode: 'request' | 'answer' | 'action'; stepId: string; queryId?: string } | null
-  selectedCount: number
+  select: { mode: 'action'; stepId: string } | null
   onCancelSelect: () => void
-  onConfirmSelect: () => void
 }) {
   const selecting = !!select && select.stepId === stepId
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -1330,35 +1478,14 @@ function FeedComposer({ stepId, text, setText, staged, onRemoveStaged, busy, err
   }, [text])
 
   if (selecting) {
-    if (select!.mode === 'action') {
-      return (
-        <div className="space-y-2">
-          <p className="text-xs text-[hsl(var(--color-text-secondary))]">
-            Tap a message to turn it into a task
-          </p>
-          <Button variant="secondary" onClick={onCancelSelect} disabled={busy} className="w-full">
-            Cancel
-          </Button>
-        </div>
-      )
-    }
     return (
       <div className="space-y-2">
         <p className="text-xs text-[hsl(var(--color-text-secondary))]">
-          {select!.mode === 'request'
-            ? 'Tap your messages to highlight what this request is about'
-            : 'Tap your messages that answer this request'}
+          Tap a message to turn it into a task
         </p>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={onCancelSelect} disabled={busy} className="flex-1">
-            Cancel
-          </Button>
-          <Button onClick={onConfirmSelect} disabled={busy || selectedCount === 0} className="flex-1">
-            {select!.mode === 'request'
-              ? `Send Request${selectedCount ? ` (${selectedCount})` : ''}`
-              : `Close Request${selectedCount ? ` (${selectedCount})` : ''}`}
-          </Button>
-        </div>
+        <Button variant="secondary" onClick={onCancelSelect} disabled={busy} className="w-full">
+          Cancel
+        </Button>
       </div>
     )
   }

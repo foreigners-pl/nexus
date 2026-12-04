@@ -68,15 +68,16 @@ export async function postStepMessage(caseId: string, stepId: string, body: stri
 }
 
 /**
- * Send a request on this step. Requires >=1 of the requester's own
- * messages as the highlighted question. Blocked while that user has
- * an unanswered open request or an unmarked answer on this step.
+ * Send a request on this step: creates the question message and the
+ * request in one go. Blocked while that user has an unanswered open
+ * request or an unmarked answer on this step.
  */
-export async function sendStepRequest(caseId: string, stepId: string, entryIds: string[]) {
+export async function sendStepRequest(caseId: string, stepId: string, body: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
-  if (!entryIds.length) return { error: 'Highlight at least one of your messages' }
+  const trimmed = body.trim()
+  if (!trimmed) return { error: 'Write the request first' }
 
   const ctx = await getCaseContext(supabase, caseId)
   const isCsr = ctx.csrId === user.id
@@ -97,15 +98,6 @@ export async function sendStepRequest(caseId: string, stepId: string, entryIds: 
     return { error: live[0].status === 'answered' ? 'Mark the answer as seen first' : 'You already have an open request on this step' }
   }
 
-  // Verify the highlighted messages are the user's own
-  const { data: selected } = await supabase
-    .from('case_entries')
-    .select('id, created_by')
-    .in('id', entryIds)
-  if (!selected || selected.length === 0 || selected.some(e => e.created_by !== user.id)) {
-    return { error: 'You can only request on your own messages' }
-  }
-
   const { data: query, error } = await supabase.from('case_queries').insert({
     case_id: caseId,
     step_id: stepId,
@@ -116,31 +108,69 @@ export async function sendStepRequest(caseId: string, stepId: string, entryIds: 
   }).select('id').single()
   if (error || !query) return { error: 'Failed to send request' }
 
-  await supabase.from('case_entries')
-    .update({ query_id: query.id, request_part: 'question' })
-    .in('id', entryIds)
-
+  const { data: entry, error: entryErr } = await supabase.from('case_entries').insert({
+    case_id: caseId,
+    step_id: stepId,
+    kind: 'note',
+    body: trimmed,
+    created_by: user.id,
+    query_id: query.id,
+    request_part: 'question',
+  }).select('id').single()
+  if (entryErr || !entry) return { error: 'Failed to post the request message' }
 
   const name = await actorName(supabase, user.id)
   await notifyUsers([assignedTo], {
     kind: 'query',
     title: `New request on ${ctx.label}`,
-    body: `${name} sent you a request`,
+    body: `${name}: ${trimmed.slice(0, 140)}`,
     link: `/cases/${caseId}/progress?s=${stepId}`,
     caseId,
   })
-  return { success: true, queryId: query.id }
+  return { success: true, queryId: query.id, entryId: entry.id }
 }
 
-/**
- * Close an open request: the assignee highlights >=1 of their own
- * feed messages as the answer. Moves to 'answered' for the requester.
- */
-export async function answerStepRequest(queryId: string, entryIds: string[]) {
+/** Requester edits the text of their still-open request. */
+export async function editStepRequest(queryId: string, body: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
-  if (!entryIds.length) return { error: 'Highlight at least one of your messages as the answer' }
+  const trimmed = body.trim()
+  if (!trimmed) return { error: 'Request cannot be empty' }
+
+  const { data: query } = await supabase
+    .from('case_queries')
+    .select('id, opened_by, status')
+    .eq('id', queryId)
+    .single()
+  if (!query || query.opened_by !== user.id || query.status !== 'open') {
+    return { error: 'Only an open request of yours can be edited' }
+  }
+
+  const { data: entries } = await supabase
+    .from('case_entries')
+    .select('id')
+    .eq('query_id', queryId)
+    .eq('request_part', 'question')
+    .order('created_at', { ascending: true })
+    .limit(1)
+  if (!entries || entries.length === 0) return { error: 'Request message not found' }
+
+  await supabase.from('case_entries').update({ body: trimmed }).eq('id', entries[0].id)
+  return { success: true, entryId: entries[0].id }
+}
+
+/**
+ * Close an open request: the assignee writes the answer in the compose
+ * popup; the message is posted and marked as the answer in one go.
+ * Moves to 'answered' for the requester.
+ */
+export async function answerStepRequest(queryId: string, body: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+  const trimmed = body.trim()
+  if (!trimmed) return { error: 'Write the answer first' }
 
   const { data: query } = await supabase
     .from('case_queries')
@@ -150,18 +180,17 @@ export async function answerStepRequest(queryId: string, entryIds: string[]) {
   if (!query || query.status !== 'open') return { error: 'Request not found or already answered' }
   if (query.assigned_to !== user.id) return { error: 'Only the person this was sent to can answer it' }
 
-  const { data: selected } = await supabase
-    .from('case_entries')
-    .select('id, created_by')
-    .in('id', entryIds)
-  if (!selected || selected.length === 0 || selected.some(e => e.created_by !== user.id)) {
-    return { error: 'You can only mark your own messages as the answer' }
-  }
-
   const now = new Date().toISOString()
-  await supabase.from('case_entries')
-    .update({ query_id: queryId, request_part: 'answer' })
-    .in('id', entryIds)
+  const { data: entry, error: entryErr } = await supabase.from('case_entries').insert({
+    case_id: query.case_id,
+    step_id: query.step_id,
+    kind: 'note',
+    body: trimmed,
+    created_by: user.id,
+    query_id: queryId,
+    request_part: 'answer',
+  }).select('id').single()
+  if (entryErr || !entry) return { error: 'Failed to post the answer' }
 
   await supabase.from('case_queries').update({
     status: 'answered',
@@ -175,11 +204,11 @@ export async function answerStepRequest(queryId: string, entryIds: string[]) {
   await notifyUsers([query.opened_by], {
     kind: 'query',
     title: `Request answered on ${ctx.label}`,
-    body: `${name} answered your request`,
+    body: `${name}: ${trimmed.slice(0, 140)}`,
     link: `/cases/${query.case_id}/progress?s=${query.step_id}`,
     caseId: query.case_id,
   })
-  return { success: true }
+  return { success: true, entryId: entry.id }
 }
 
 /** Requester withdraws their request while it's still unanswered. */
