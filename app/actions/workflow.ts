@@ -1010,6 +1010,7 @@ export interface MyAction {
   id: string
   body: string | null
   due_date: string | null
+  due_time?: string | null
   waiting_on: string | null
   case_id: string
   case_code: string | null
@@ -1080,7 +1081,7 @@ export async function getMyOpenActions(): Promise<{ actions: MyAction[]; error?:
 
   const { data, error } = await supabase
     .from('case_entries')
-    .select('id, body, due_date, waiting_on, case_id, step_id, cases!inner(case_code, assigned_to, csr_id, clients(first_name, last_name))')
+    .select('id, body, due_date, due_time, waiting_on, case_id, step_id, cases!inner(case_code, assigned_to, csr_id, clients(first_name, last_name))')
     .eq('kind', 'action')
     .eq('created_by', user.id)
     .is('completed_at', null)
@@ -1093,6 +1094,7 @@ export async function getMyOpenActions(): Promise<{ actions: MyAction[]; error?:
       id: a.id,
       body: a.body,
       due_date: a.due_date,
+      due_time: a.due_time ?? null,
       waiting_on: a.waiting_on,
       case_id: a.case_id,
       step_id: a.step_id ?? null,

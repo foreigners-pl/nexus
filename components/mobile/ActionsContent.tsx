@@ -12,7 +12,10 @@ import { usePaneLink } from '@/lib/panes'
 import { usePrefetchWorkflow } from '@/lib/query'
 import { ChevronRight, AlertTriangle, Loader2 } from 'lucide-react'
 
-function formatDeadline(dateStr: string) {
+// Every row carries its own deadline: smart date on top, exact time
+// below when one is set. Color follows urgency — red once late, orange
+// today, neutral beyond.
+function deadlineParts(dateStr: string, timeStr?: string | null) {
   const date = new Date(dateStr)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
@@ -20,11 +23,14 @@ function formatDeadline(dateStr: string) {
   target.setHours(0, 0, 0, 0)
   const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000)
 
-  const label = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-  if (diffDays < 0) return { label, tag: `${Math.abs(diffDays)}d overdue`, style: 'text-red-400' }
-  if (diffDays === 0) return { label, tag: 'Today', style: 'text-orange-400' }
-  if (diffDays <= 7) return { label, tag: `in ${diffDays}d`, style: 'text-orange-400' }
-  return { label, tag: `in ${diffDays}d`, style: 'text-[hsl(var(--color-text-secondary))]' }
+  let label: string
+  if (diffDays === 0) label = 'Today'
+  else if (diffDays === 1) label = 'Tomorrow'
+  else if (diffDays === -1) label = 'Yesterday'
+  else label = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+
+  const style = diffDays < 0 ? 'text-red-400' : diffDays === 0 ? 'text-orange-400' : 'text-[hsl(var(--color-text-secondary))]'
+  return { label, time: timeStr ? timeStr.slice(0, 5) : null, style, diffDays }
 }
 
 function MissingActionRow({ item }: { item: MissingActionCase }) {
@@ -60,7 +66,7 @@ function MissingActionRow({ item }: { item: MissingActionCase }) {
 function ActionRow({ action }: { action: MyAction }) {
   const prefetchWorkflow = usePrefetchWorkflow()
   const paneLink = usePaneLink(`/cases/${action.case_id}/progress${action.step_id ? `?s=${action.step_id}` : ''}`)
-  const deadline = formatDeadline(action.due_date!)
+  const dl = deadlineParts(action.due_date!, action.due_time)
   return (
     <li>
       <Link
@@ -79,8 +85,10 @@ function ActionRow({ action }: { action: MyAction }) {
           </p>
         </div>
         <div className="text-right shrink-0">
-          <p className={`text-xs font-medium ${deadline.style}`}>{deadline.tag}</p>
-          <p className="text-[10px] text-[hsl(var(--color-text-muted))]">{deadline.label}</p>
+          <p className={`text-xs font-medium ${dl.style}`}>{dl.label}</p>
+          <p className="text-[10px] text-[hsl(var(--color-text-muted))]">
+            {dl.time ?? 'any time'}
+          </p>
         </div>
         <ChevronRight className="w-4 h-4 text-[hsl(var(--color-text-muted))] shrink-0" />
       </Link>
@@ -90,8 +98,9 @@ function ActionRow({ action }: { action: MyAction }) {
 
 const TASK_FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'upcoming', label: 'Upcoming' },
   { id: 'late', label: 'Late' },
+  { id: 'today', label: 'Today' },
+  { id: 'upcoming', label: 'Upcoming' },
   { id: 'neglected', label: 'Neglected' },
 ] as const
 
@@ -120,27 +129,29 @@ export function ActionsContent({ viewAsUserId, initialFilter }: { viewAsUserId?:
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   const todayMs = today.getTime()
+  // Sort key: untimed tasks float to the top of their day ('' < any time),
+  // timed ones order themselves chronologically behind them.
+  const sortKey = (a: MyAction) => `${a.due_date ?? ''}${a.due_time ?? ''}`
+  const byKey = (x: MyAction, y: MyAction) => sortKey(x) < sortKey(y) ? -1 : 1
   const withDates = (actions || []).filter(a => a.due_date)
-  const late = withDates.filter(a => new Date(a.due_date!).getTime() < todayMs)
-  const upcoming = withDates.filter(a => new Date(a.due_date!).getTime() >= todayMs)
-  // Upcoming split into the same ranges the home card toggles between
-  const DAY = 86400000
-  const in7 = upcoming.filter(a => new Date(a.due_date!).getTime() - todayMs < 7 * DAY)
-  const in30 = upcoming.filter(a => { const d = new Date(a.due_date!).getTime() - todayMs; return d >= 7 * DAY && d < 30 * DAY })
-  const in90 = upcoming.filter(a => { const d = new Date(a.due_date!).getTime() - todayMs; return d >= 30 * DAY && d < 90 * DAY })
-  const later = upcoming.filter(a => new Date(a.due_date!).getTime() - todayMs >= 90 * DAY)
+  const isToday = (a: MyAction) => new Date(a.due_date!).getTime() === todayMs
+  const late = withDates.filter(a => new Date(a.due_date!).getTime() < todayMs).sort(byKey)
+  const todayList = withDates.filter(isToday).sort(byKey)
+  const upcoming = withDates.filter(a => new Date(a.due_date!).getTime() > todayMs).sort(byKey)
   const empty = withDates.length === 0 && missing.length === 0
 
   // Filter tabs — deep-linked from the home stat cells via ?f=
   const counts: Record<string, number> = {
     all: withDates.length + missing.length,
-    upcoming: upcoming.length,
     late: late.length,
+    today: todayList.length,
+    upcoming: upcoming.length,
     neglected: missing.length,
   }
   const filteredEmpty =
     (filter === 'upcoming' && counts.upcoming === 0) ||
     (filter === 'late' && counts.late === 0) ||
+    (filter === 'today' && counts.today === 0) ||
     (filter === 'neglected' && counts.neglected === 0)
 
   return (
@@ -195,21 +206,26 @@ export function ActionsContent({ viewAsUserId, initialFilter }: { viewAsUserId?:
               </ul>
             </section>
           )}
-          {(filter === 'all' || filter === 'upcoming') && [
-            { label: 'Due in 7 days', items: in7 },
-            { label: 'Due in 30 days', items: in30 },
-            { label: 'Due in 90 days', items: in90 },
-            { label: 'Later', items: later },
-          ].filter(s => s.items.length > 0).map(s => (
-            <section key={s.label}>
-              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-[hsl(var(--color-text-muted))]">
-                {s.label} · {s.items.length}
+          {(filter === 'all' || filter === 'today') && todayList.length > 0 && (
+            <section>
+              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-orange-400">
+                Today · {todayList.length}
               </p>
               <ul className="bg-[hsl(var(--color-surface))] border border-[hsl(var(--color-border))] rounded-2xl divide-y divide-[hsl(var(--color-border))] overflow-hidden">
-                {s.items.map(a => <ActionRow key={a.id} action={a} />)}
+                {todayList.map(a => <ActionRow key={a.id} action={a} />)}
               </ul>
             </section>
-          ))}
+          )}
+          {(filter === 'all' || filter === 'upcoming') && upcoming.length > 0 && (
+            <section>
+              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-[hsl(var(--color-text-muted))]">
+                Upcoming · {upcoming.length}
+              </p>
+              <ul className="bg-[hsl(var(--color-surface))] border border-[hsl(var(--color-border))] rounded-2xl divide-y divide-[hsl(var(--color-border))] overflow-hidden">
+                {upcoming.map(a => <ActionRow key={a.id} action={a} />)}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </div>
