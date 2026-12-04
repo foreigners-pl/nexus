@@ -61,7 +61,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       const body = [
         taskParts && `Tasks: ${taskParts}`,
         reqParts && `Requests: ${reqParts}`,
-      ].filter(Boolean).join(' — ')
+      ].filter(Boolean).join(' - ')
 
       // Structured digest — sections mirror the app's taxonomy. Lines are
       // clipped hard, acknowledgment-only groups compress to one line, and
@@ -80,14 +80,8 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       }
 
       const sections: string[] = []
-      const shortCase = (label: string | null) => {
-        const l = (label || '')
-        const code = (l.match(/\(([^)]*)\)\s*$/) || [])[1] || ''
-        const first = l.replace(/\s*\([^)]*\)\s*$/, '').split(' ')[0] || 'case'
-        return code ? `${first} (${code})` : first
-      }
-      const taskBullet = (a: any) => `• ${link(clip(a.what) || 'Task', a.case_id)} — ${firstOf(a.case)}`
-      const reqBullet = (q: any) => `• ${link(clip(q.about) || 'Request', q.case_id)} — ${firstOf(q.case)}`
+      const taskBullet = (a: any) => `• ${link(firstOf(a.case), a.case_id)} - ${clip(a.what) || 'Task'}`
+      const reqBullet = (q: any) => `• ${link(firstOf(q.case), q.case_id)} - ${clip(q.about) || 'Request'}`
 
       // Tasks — subcategories only when non-empty
       const taskSubs: string[] = []
@@ -95,8 +89,8 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       if (lateAct.length) taskSubs.push('Late:', ...lateAct.map(a => `${taskBullet(a)}`))
       if (upcoming.length) taskSubs.push('Upcoming:', ...upcoming.map(taskBullet))
       if (undated.length) taskSubs.push('Undated:', ...undated.map(taskBullet))
-      if (tasks.length) taskSubs.push('Board:', ...tasks.map(t => `• ${clip(t.title) || 'Task'}${t.board ? ` — ${t.board}` : ''}`))
-      if (neglected.length) taskSubs.push('Neglected:', ...neglected.map((c: any) => `• ${link(shortCase(c.case), c.case_id)}`))
+      if (tasks.length) taskSubs.push('Board:', ...tasks.map(t => `• ${clip(t.title) || 'Task'}${t.board ? ` - ${t.board}` : ''}`))
+      if (neglected.length) taskSubs.push('Neglected:', ...neglected.map((c: any) => `• ${link(firstOf(c.case), c.case_id)} - please create a task`))
       if (taskSubs.length) sections.push(['Tasks', ...taskSubs].join('\n'))
 
       // Requests — same treatment, everything clickable
@@ -108,7 +102,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       if (review.length) reqSubs.push('Answered:', ...review.map(reqBullet))
       if (reqSubs.length) sections.push(['Requests', ...reqSubs].join('\n'))
 
-      const chatText = `Morning — your queue:\n\n${sections.join('\n\n')}`
+      const chatText = `Morning - your queue:\n\n${sections.join('\n\n')}`
 
       // Chat message too — visible without push, and proves the cron ran.
       await admin.from('bot_messages').insert({
@@ -121,7 +115,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       await admin.from('user_alerts').insert({
         user_id: u.id,
         kind: 'deadline',
-        title: `Morning — ${total} open`,
+        title: `Morning - ${total} open`,
         body,
         link: '/assistant',
         actor_id: null,
@@ -129,7 +123,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       })
 
       await sendPushToUsers([u.id], {
-        title: `Morning — ${total} open`,
+        title: `Morning - ${total} open`,
         body,
         url: '/home',
       })
