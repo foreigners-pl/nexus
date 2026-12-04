@@ -496,3 +496,45 @@ export async function mergeClients(mainClientId: string, secondaryClientId: stri
 
   return { success: true }
 }
+
+/** Recently active clients for the current user — the server-side mirror
+ *  of device-local recents: clients of my cases ordered by latest feed
+ *  activity. Used to fill the home recents row when the device-local
+ *  list is short (new phone, fresh browser). */
+export async function getRecentlyActiveClients(): Promise<{ clients: { id: string; name: string; viewed_at: number }[] }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { clients: [] }
+
+  const { data: rows } = await supabase
+    .from('cases')
+    .select('id, client_id, clients(first_name, last_name)')
+    .or(`assigned_to.eq.${user.id},csr_id.eq.${user.id}`)
+  if (!rows?.length) return { clients: [] }
+
+  const { data: acts } = await supabase
+    .from('case_entries')
+    .select('case_id, created_at')
+    .in('case_id', rows.map((r: any) => r.id))
+    .order('created_at', { ascending: false })
+  const latest = new Map<string, string>()
+  for (const a of acts || []) {
+    if (!latest.has(a.case_id)) latest.set(a.case_id, a.created_at)
+  }
+
+  const seen = new Set<string>()
+  const clients = [...rows]
+    .sort((a: any, b: any) => (latest.get(b.id) ?? '').localeCompare(latest.get(a.id) ?? ''))
+    .map((r: any) => {
+      const c = Array.isArray(r.clients) ? r.clients[0] : r.clients
+      return c ? {
+        id: c.id ?? r.client_id,
+        name: [c.first_name, c.last_name].filter(Boolean).join(' '),
+        viewed_at: new Date(latest.get(r.id) ?? 0).getTime(),
+      } : null
+    })
+    .filter((c): c is { id: string; name: string; viewed_at: number } => !!c?.id && !!c.name && !seen.has(c.id) && !!seen.add(c.id))
+    .slice(0, 10)
+
+  return { clients }
+}

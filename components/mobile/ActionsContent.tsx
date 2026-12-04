@@ -113,8 +113,8 @@ function ActionRow({ action }: { action: MyAction }) {
 const TASK_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'late', label: 'Late' },
-  { id: 'upcoming', label: 'Upcoming' },
   { id: 'neglected', label: 'Neglected' },
+  { id: 'upcoming', label: 'Upcoming' },
 ] as const
 
 export function ActionsContent({ viewAsUserId, initialFilter }: { viewAsUserId?: string; initialFilter?: string }) {

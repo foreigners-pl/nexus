@@ -9,6 +9,8 @@ import { getMyQueries } from '@/app/actions/workflow'
 import { getMyAnsweredHistory } from '@/app/actions/feed'
 import { getViewAsUser, getViewAsRequests, getViewAsActionsData, getViewAsRecentClients } from '@/app/actions/viewas'
 import { getRecentClients, writeRecentClients, type RecentClient } from '@/lib/recent-clients'
+import { getRecentlyActiveClients } from '@/app/actions/clients'
+import { RefreshButton } from '@/components/ui/RefreshButton'
 import { createClient } from '@/lib/supabase/client'
 import { usePaneNavigate } from '@/lib/panes'
 import { usePrefetchClientPage, queryKeys } from '@/lib/query'
@@ -129,6 +131,22 @@ export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
     setRecentClients(stored)
     // Prune entries whose client was deleted — the stored list is device-
     // local and never learns about deletes, so dead ids would error on tap.
+    const fill = (base: typeof stored) => {
+      if (base.length >= 10) return
+      // Recents are device-local — a fresh phone or browser starts nearly
+      // empty. Top up from server-side case activity so the row is useful
+      // everywhere; entries stay display-only, never written back.
+      getRecentlyActiveClients().then(({ clients }) => {
+        const have = new Set(base.map(c => c.id))
+        const extra = clients.filter(c => !have.has(c.id))
+        if (!extra.length) return
+        setRecentClients(cur => {
+          const curIds = new Set(cur.map(c => c.id))
+          const fillIns = clients.filter(c => !curIds.has(c.id))
+          return [...cur, ...fillIns].slice(0, 10)
+        })
+      })
+    }
     if (stored.length) {
       createClient()
         .from('clients')
@@ -141,7 +159,10 @@ export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
             setRecentClients(pruned)
             writeRecentClients(pruned)
           }
+          fill(pruned)
         })
+    } else {
+      fill(stored)
     }
 
     fetchCurrentUser().then(({ user }) => {
@@ -228,14 +249,17 @@ export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
               <span className="text-[hsl(var(--color-text-primary))] font-medium">{userName ?? '…'}</span>
             </p>
           </div>
-          <button
-            onClick={() => go('/assistant')}
-            aria-label="Open assistant"
-            className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-[hsl(var(--color-primary))]/15 border border-[hsl(var(--color-primary))]/30 text-[hsl(var(--color-primary))] text-xs font-semibold active:bg-[hsl(var(--color-primary))]/25 shrink-0"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Assistant
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => go('/assistant')}
+              aria-label="Open assistant"
+              className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-[hsl(var(--color-primary))]/15 border border-[hsl(var(--color-primary))]/30 text-[hsl(var(--color-primary))] text-xs font-semibold active:bg-[hsl(var(--color-primary))]/25"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Assistant
+            </button>
+            <RefreshButton className="w-8 h-8" />
+          </div>
         </div>
       )}
 

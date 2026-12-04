@@ -4,6 +4,7 @@
 import { ChevronLeft } from 'lucide-react'
 import { usePaneBack } from '@/lib/panes'
 import { useSmartBack } from '@/lib/use-smart-back'
+import { RefreshButton } from '@/components/ui/RefreshButton'
 
 export function MobileBackHeader({ title, backHref }: { title: string; backHref?: string }) {
   const paneBack = usePaneBack()
@@ -22,7 +23,9 @@ export function MobileBackHeader({ title, backHref }: { title: string; backHref?
   return (
     <div className="flex items-center gap-2 mb-4">
       {back}
-      <h2 className="text-lg font-semibold text-[hsl(var(--color-text-primary))]">{title}</h2>
+      <h2 className="text-lg font-semibold text-[hsl(var(--color-text-primary))] flex-1">{title}</h2>
+      {/* Desktop only — mobile already carries refresh in the top bar */}
+      <RefreshButton className="max-md:hidden -mr-1 w-9 h-9" />
     </div>
   )
 }
