@@ -27,8 +27,9 @@ import {
 } from 'lucide-react'
 
 const DAY_MS = 86400000
-const DEADLINE_RANGES = [7, 30, 90] as const
+const DEADLINE_RANGES = ['today', '7', '30'] as const
 type DeadlineRange = typeof DEADLINE_RANGES[number]
+const RANGE_LABELS: Record<DeadlineRange, string> = { today: 'Today', '7': '7 days', '30': '30 days' }
 
 export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
   viewAsUserId?: string
@@ -59,7 +60,7 @@ export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [userName, setUserName] = useState<string | null>(null)
-  const [deadlineRange, setDeadlineRange] = useState<DeadlineRange>(7)
+  const [deadlineRange, setDeadlineRange] = useState<DeadlineRange>('today')
   const [recentClients, setRecentClients] = useState<RecentClient[]>([])
 
   // Same query keys as the /requests and /actions pages — counts share their
@@ -111,9 +112,9 @@ export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
   const withDates = (actionsData?.actions || []).filter(a => a.due_date)
   const overdueCount = withDates.filter(a => new Date(a.due_date!).getTime() < todayMs).length
   const deadlineCounts: Record<DeadlineRange, number> | null = actionsData == null ? null : {
-    7: withDates.filter(a => { const d = new Date(a.due_date!).getTime(); return d >= todayMs && d <= todayMs + 7 * DAY_MS }).length,
-    30: withDates.filter(a => { const d = new Date(a.due_date!).getTime(); return d >= todayMs && d <= todayMs + 30 * DAY_MS }).length,
-    90: withDates.filter(a => { const d = new Date(a.due_date!).getTime(); return d >= todayMs && d <= todayMs + 90 * DAY_MS }).length,
+    today: withDates.filter(a => new Date(a.due_date!).getTime() === todayMs).length,
+    '7': withDates.filter(a => { const d = new Date(a.due_date!).getTime(); return d >= todayMs && d <= todayMs + 7 * DAY_MS }).length,
+    '30': withDates.filter(a => { const d = new Date(a.due_date!).getTime(); return d >= todayMs && d <= todayMs + 30 * DAY_MS }).length,
   }
 
   // Load user name + recents once. Mirror mode approximates recents from
@@ -362,29 +363,29 @@ export default function MobileHomePage({ viewAsUserId, onOpenTab, onBack }: {
                       : 'text-[hsl(var(--color-text-muted))]'
                   }`}
                 >
-                  {r} days
+                  {RANGE_LABELS[r]}
                 </button>
               ))}
             </div>
           </div>
           <div className="grid grid-cols-3 text-center mt-3">
-            <div className="border-r border-[hsl(var(--color-border))]" onClick={(e) => { e.stopPropagation(); go('/actions?f=upcoming') }}>
-              <p className={`text-3xl md:text-4xl font-bold ${deadlineCounts?.[deadlineRange] ? 'text-blue-400' : 'text-[hsl(var(--color-text-primary))]'}`}>
-                {deadlineCounts?.[deadlineRange] ?? '–'}
-              </p>
-              <p className="text-xs text-[hsl(var(--color-text-muted))] mt-1.5">Upcoming</p>
-            </div>
             <div className="border-r border-[hsl(var(--color-border))]" onClick={(e) => { e.stopPropagation(); go('/actions?f=late') }}>
               <p className={`text-3xl md:text-4xl font-bold ${overdueCount ? 'text-red-400' : 'text-[hsl(var(--color-text-primary))]'}`}>
                 {overdueCount}
               </p>
               <p className="text-xs text-[hsl(var(--color-text-muted))] mt-1.5">Late</p>
             </div>
-            <div onClick={(e) => { e.stopPropagation(); go('/actions?f=neglected') }}>
+            <div className="border-r border-[hsl(var(--color-border))]" onClick={(e) => { e.stopPropagation(); go('/actions?f=neglected') }}>
               <p className={`text-3xl md:text-4xl font-bold ${neglectedCount ? 'text-amber-400' : 'text-[hsl(var(--color-text-primary))]'}`}>
                 {neglectedCount ?? '–'}
               </p>
               <p className="text-xs text-[hsl(var(--color-text-muted))] mt-1.5">Neglected</p>
+            </div>
+            <div onClick={(e) => { e.stopPropagation(); go('/actions?f=upcoming') }}>
+              <p className={`text-3xl md:text-4xl font-bold ${deadlineCounts?.[deadlineRange] ? 'text-blue-400' : 'text-[hsl(var(--color-text-primary))]'}`}>
+                {deadlineCounts?.[deadlineRange] ?? '–'}
+              </p>
+              <p className="text-xs text-[hsl(var(--color-text-muted))] mt-1.5">Upcoming</p>
             </div>
           </div>
         </div>

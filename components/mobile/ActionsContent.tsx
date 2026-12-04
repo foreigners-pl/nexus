@@ -99,7 +99,6 @@ function ActionRow({ action }: { action: MyAction }) {
 const TASK_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'late', label: 'Late' },
-  { id: 'today', label: 'Today' },
   { id: 'upcoming', label: 'Upcoming' },
   { id: 'neglected', label: 'Neglected' },
 ] as const
@@ -134,24 +133,27 @@ export function ActionsContent({ viewAsUserId, initialFilter }: { viewAsUserId?:
   const sortKey = (a: MyAction) => `${a.due_date ?? ''}${a.due_time ?? ''}`
   const byKey = (x: MyAction, y: MyAction) => sortKey(x) < sortKey(y) ? -1 : 1
   const withDates = (actions || []).filter(a => a.due_date)
-  const isToday = (a: MyAction) => new Date(a.due_date!).getTime() === todayMs
-  const late = withDates.filter(a => new Date(a.due_date!).getTime() < todayMs).sort(byKey)
-  const todayList = withDates.filter(isToday).sort(byKey)
-  const upcoming = withDates.filter(a => new Date(a.due_date!).getTime() > todayMs).sort(byKey)
+  const DAY = 86400000
+  const diffDays = (a: MyAction) => Math.round((new Date(a.due_date!).getTime() - todayMs) / DAY)
+  const late = withDates.filter(a => diffDays(a) < 0).sort(byKey)
+  // Upcoming is one flow — today first, then widening ranges as you scroll
+  const todayList = withDates.filter(a => diffDays(a) === 0).sort(byKey)
+  const in7 = withDates.filter(a => diffDays(a) >= 1 && diffDays(a) < 7).sort(byKey)
+  const in30 = withDates.filter(a => diffDays(a) >= 7 && diffDays(a) < 30).sort(byKey)
+  const in30plus = withDates.filter(a => diffDays(a) >= 30).sort(byKey)
+  const upcomingCount = todayList.length + in7.length + in30.length + in30plus.length
   const empty = withDates.length === 0 && missing.length === 0
 
   // Filter tabs — deep-linked from the home stat cells via ?f=
   const counts: Record<string, number> = {
     all: withDates.length + missing.length,
     late: late.length,
-    today: todayList.length,
-    upcoming: upcoming.length,
+    upcoming: upcomingCount,
     neglected: missing.length,
   }
   const filteredEmpty =
     (filter === 'upcoming' && counts.upcoming === 0) ||
     (filter === 'late' && counts.late === 0) ||
-    (filter === 'today' && counts.today === 0) ||
     (filter === 'neglected' && counts.neglected === 0)
 
   return (
@@ -186,16 +188,6 @@ export function ActionsContent({ viewAsUserId, initialFilter }: { viewAsUserId?:
         </div>
       ) : (
         <>
-          {(filter === 'all' || filter === 'neglected') && missing.length > 0 && (
-            <section>
-              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-amber-400">
-                Neglected · {missing.length}
-              </p>
-              <ul className="bg-[hsl(var(--color-surface))] border border-[hsl(var(--color-border))] rounded-2xl divide-y divide-[hsl(var(--color-border))] overflow-hidden">
-                {missing.map(c => <MissingActionRow key={c.case_id} item={c} />)}
-              </ul>
-            </section>
-          )}
           {(filter === 'all' || filter === 'late') && late.length > 0 && (
             <section>
               <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-red-400">
@@ -206,26 +198,31 @@ export function ActionsContent({ viewAsUserId, initialFilter }: { viewAsUserId?:
               </ul>
             </section>
           )}
-          {(filter === 'all' || filter === 'today') && todayList.length > 0 && (
+          {(filter === 'all' || filter === 'neglected') && missing.length > 0 && (
             <section>
-              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-orange-400">
-                Today · {todayList.length}
+              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-amber-400">
+                Neglected · {missing.length}
               </p>
               <ul className="bg-[hsl(var(--color-surface))] border border-[hsl(var(--color-border))] rounded-2xl divide-y divide-[hsl(var(--color-border))] overflow-hidden">
-                {todayList.map(a => <ActionRow key={a.id} action={a} />)}
+                {missing.map(c => <MissingActionRow key={c.case_id} item={c} />)}
               </ul>
             </section>
           )}
-          {(filter === 'all' || filter === 'upcoming') && upcoming.length > 0 && (
-            <section>
-              <p className="text-xs font-semibold uppercase tracking-wide mb-2 px-1 text-[hsl(var(--color-text-muted))]">
-                Upcoming · {upcoming.length}
+          {(filter === 'all' || filter === 'upcoming') && [
+            { label: 'Today', items: todayList, accent: 'text-orange-400' },
+            { label: 'Next 7 days', items: in7, accent: 'text-[hsl(var(--color-text-secondary))]' },
+            { label: 'Next 30 days', items: in30, accent: 'text-[hsl(var(--color-text-secondary))]' },
+            { label: '30+ days', items: in30plus, accent: 'text-[hsl(var(--color-text-muted))]' },
+          ].filter(sec => sec.items.length > 0).map(sec => (
+            <section key={sec.label}>
+              <p className={`text-xs font-semibold uppercase tracking-wide mb-2 px-1 ${sec.accent}`}>
+                {sec.label} · {sec.items.length}
               </p>
               <ul className="bg-[hsl(var(--color-surface))] border border-[hsl(var(--color-border))] rounded-2xl divide-y divide-[hsl(var(--color-border))] overflow-hidden">
-                {upcoming.map(a => <ActionRow key={a.id} action={a} />)}
+                {sec.items.map(a => <ActionRow key={a.id} action={a} />)}
               </ul>
             </section>
-          )}
+          ))}
         </>
       )}
     </div>
