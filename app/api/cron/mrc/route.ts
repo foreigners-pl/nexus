@@ -11,6 +11,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  // ?digest_user=<id> — manual single-user digest trigger for testing:
+  // skips invoice generation entirely and sends only that member's digest.
+  const digestUser = req.nextUrl.searchParams.get('digest_user')
+  if (digestUser) {
+    const digest = await sendMorningDigests(digestUser).catch((e: Error) => ({ error: e.message }))
+    return NextResponse.json({ ok: true, digest })
+  }
+
   const mrc = await generateDueMrcInvoices()
   const auto = await generateDueAutoInvoices()
   const digest = await sendMorningDigests().catch((e: Error) => ({ error: e.message }))
