@@ -36,6 +36,16 @@ export function rootFolderId(): string {
   return id
 }
 
+export async function getFileMeta(fileId: string): Promise<DriveFile | null> {
+  const drive = await getDrive()
+  try {
+    const res = await drive.files.get({ fileId, fields: 'id, name, mimeType, modifiedTime', supportsAllDrives: true })
+    return { id: res.data.id!, name: res.data.name!, mimeType: res.data.mimeType!, modifiedTime: res.data.modifiedTime ?? undefined }
+  } catch {
+    return null
+  }
+}
+
 export async function listFolder(folderId: string): Promise<DriveFile[]> {
   const drive = await getDrive()
   const files: DriveFile[] = []
@@ -82,6 +92,21 @@ export function monthFolderCandidates(year: number, month: number): string[] {
     `${MONTH_PL[month - 1]} ${year}`, `${MONTH_EN[month - 1]} ${year}`,
     `${year} ${MONTH_PL[month - 1]}`, `${year} ${MONTH_EN[month - 1]}`,
   ]
+}
+
+const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** Loose month-folder matching — exact aliases first, then the full month
+ *  name anywhere in the folder name ('march invoice 2026', 'january- 2026'),
+ *  abbreviations as whole tokens ('sep'), or the month number as a token. */
+export function monthMatches(name: string, year: number, month: number): boolean {
+  const n = norm(name)
+  if (monthFolderCandidates(year, month).map(c => norm(c)).includes(n)) return true
+  if (n.includes(MONTH_PL[month - 1]) || n.includes(MONTH_EN[month - 1])) return true
+  const tokens = n.split(/[\s\-_.]+/).filter(Boolean)
+  if (tokens.includes(MONTH_ABBR[month - 1])) return true
+  if (tokens.includes(String(month).padStart(2, '0')) || tokens.includes(String(month))) return true
+  return false
 }
 
 export async function downloadFile(fileId: string): Promise<Buffer> {

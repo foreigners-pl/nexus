@@ -2,8 +2,8 @@
 
 import { getAccess } from '@/lib/access'
 import {
-  rootFolderId, listFolder, findChildFolder, monthFolderCandidates,
-  downloadFile, uploadFile, updateFileContent, type DriveFile,
+  rootFolderId, listFolder, findChildFolder, monthFolderCandidates, monthMatches,
+  downloadFile, uploadFile, updateFileContent, getFileMeta, type DriveFile,
 } from '@/lib/drive'
 import { parseStatementText, type SaleRow } from '@/lib/accounting/statement'
 import { generateRegister } from '@/lib/accounting/register'
@@ -19,13 +19,18 @@ async function requireAdmin() {
 }
 
 async function yearFolder(year: number): Promise<DriveFile | null> {
+  // The configured root may BE the year folder ('Invoice- 2026') — use it
+  // directly when the year matches; otherwise look for a year child.
+  const root = await getFileMeta(rootFolderId())
+  if (root?.name?.includes(String(year))) return root
   return findChildFolder(rootFolderId(), [String(year)])
 }
 
 async function monthFolder(year: number, month: number): Promise<DriveFile | null> {
   const yf = await yearFolder(year)
   if (!yf) return null
-  return findChildFolder(yf.id, monthFolderCandidates(year, month))
+  const items = await listFolder(yf.id)
+  return items.find(i => i.mimeType === 'application/vnd.google-apps.folder' && monthMatches(i.name, year, month)) ?? null
 }
 
 /** Friendly "nothing here" error naming the folders that do exist. */
@@ -47,6 +52,14 @@ export interface AccountingYear { name: string; months: string[] }
 
 export async function listAccountingYears(): Promise<AccountingYear[]> {
   await requireAdmin()
+  const rootMeta = await getFileMeta(rootFolderId())
+  if (rootMeta && /20\d{2}/.test(rootMeta.name)) {
+    const kids = await listFolder(rootMeta.id)
+    return [{
+      name: rootMeta.name,
+      months: kids.filter(k => k.mimeType === 'application/vnd.google-apps.folder').map(k => k.name),
+    }]
+  }
   const years = (await listFolder(rootFolderId()))
     .filter(f => f.mimeType === 'application/vnd.google-apps.folder' && /^\d{4}$/.test(f.name))
     .sort((a, b) => b.name.localeCompare(a.name))
