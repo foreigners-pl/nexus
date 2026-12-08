@@ -51,7 +51,8 @@ export default function AccountingPage() {
     setBusy('scan'); setError(null); setResult(null)
     try {
       const s = await scanAccountingMonth(year, month)
-      setScan(s); setSales(s.sales)
+      if ('error' in s) { setError(s.error); setScan(null) }
+      else { setScan(s); setSales(s.sales) }
     } catch (e: any) {
       setError(e.message || 'Scan failed'); setScan(null)
     } finally { setBusy(null) }
@@ -59,7 +60,11 @@ export default function AccountingPage() {
 
   const generate = async () => {
     setBusy('gen'); setError(null)
-    try { setResult(await generateAccountingRegister(year, month, sales)) }
+    try {
+      const r = await generateAccountingRegister(year, month, sales)
+      if ('error' in r) setError(r.error)
+      else setResult(r)
+    }
     catch (e: any) { setError(e.message || 'Generation failed') }
     finally { setBusy(null) }
   }

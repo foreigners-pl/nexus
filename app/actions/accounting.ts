@@ -28,6 +28,19 @@ async function monthFolder(year: number, month: number): Promise<DriveFile | nul
   return findChildFolder(yf.id, monthFolderCandidates(year, month))
 }
 
+/** Friendly "nothing here" error naming the folders that do exist. */
+async function noFolderMsg(year: number, month: number): Promise<string> {
+  const yf = await yearFolder(year)
+  if (!yf) {
+    const top = await listFolder(rootFolderId())
+    const years = top.filter(f => f.mimeType === 'application/vnd.google-apps.folder').map(f => f.name)
+    return `No ${year} folder in Drive — the root contains: ${years.join(', ') || 'nothing'}`
+  }
+  const kids = await listFolder(yf.id)
+  const names = kids.filter(f => f.mimeType === 'application/vnd.google-apps.folder').map(f => f.name)
+  return `No ${MONTH_PL[month - 1]} folder inside ${year} — it contains: ${names.join(', ') || 'nothing'}. Create a "${MONTH_PL[month - 1]}" or "${String(month).padStart(2, '0')}" folder there and drop the month's files in.`
+}
+
 // ---------------------------------------------------------------------------
 
 export interface AccountingYear { name: string; months: string[] }
@@ -69,10 +82,18 @@ export interface MonthScan {
   folderName: string
 }
 
-export async function scanAccountingMonth(year: number, month: number): Promise<MonthScan> {
+export async function scanAccountingMonth(year: number, month: number): Promise<MonthScan | { error: string }> {
+  try {
+    return await scanMonth(year, month)
+  } catch (e: any) {
+    return { error: e.message || 'Scan failed' }
+  }
+}
+
+async function scanMonth(year: number, month: number): Promise<MonthScan> {
   await requireAdmin()
   const mf = await monthFolder(year, month)
-  if (!mf) throw new Error(`No ${month}/${year} folder found in Drive`)
+  if (!mf) throw new Error(await noFolderMsg(year, month))
 
   const files = await listFolder(mf.id)
   const docs: MonthDoc[] = files
@@ -124,10 +145,20 @@ export interface GenerateResult {
 
 export async function generateAccountingRegister(
   year: number, month: number, sales: SaleRow[],
+): Promise<GenerateResult | { error: string }> {
+  try {
+    return await generateRegisterImpl(year, month, sales)
+  } catch (e: any) {
+    return { error: e.message || 'Generation failed' }
+  }
+}
+
+async function generateRegisterImpl(
+  year: number, month: number, sales: SaleRow[],
 ): Promise<GenerateResult> {
   await requireAdmin()
   const mf = await monthFolder(year, month)
-  if (!mf) throw new Error(`No ${month}/${year} folder found in Drive`)
+  if (!mf) throw new Error(await noFolderMsg(year, month))
 
   const files = await listFolder(mf.id)
   const docs = files.map(f => ({ ...f, kind: classify(f) }))
