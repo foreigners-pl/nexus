@@ -405,6 +405,18 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     : 'No due date'
   const serviceName = services[0]?.services?.name
 
+  // Required before an invoice can be generated: effective title, nonzero amount,
+  // due date, bill-to name, and at least one recipient email.
+  const generateBlockers: string[] = []
+  if (installment) {
+    if (!(invoiceName.trim() || displayName).trim()) generateBlockers.push('title')
+    if (!Number(installment.amount)) generateBlockers.push('amount')
+    if (!installment.due_date) generateBlockers.push('due date')
+    if (!(billTo.name || '').trim()) generateBlockers.push('bill-to name')
+    if (!recipientEmails.some(e => e.trim())) generateBlockers.push('recipient email')
+  }
+  const canGenerate = generateBlockers.length === 0
+
   return (
     <div className="max-w-3xl mx-auto pb-20">
       <SubPageHeader
@@ -609,6 +621,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
 <div className="border-t border-[hsl(var(--color-border))]" />
               {/* Actions */}
               <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Actions</div>
+              {!installment.paid && invoice?.status !== 'sent' && !canGenerate && (
+                <div className="text-xs text-amber-500/90">Required before generating: {generateBlockers.join(', ')}</div>
+              )}
               <div className="space-y-2">
                 {installment.paid ? (
                   <div className="grid grid-cols-2 gap-2">
@@ -642,7 +657,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                       <>
                         {/* Generate → review → send flow */}
                         <div className="flex items-center gap-2">
-                          <Button size="md" variant="outline" className="rounded-xl" onClick={handleGenerate} disabled={submitting}>
+                          <Button size="md" variant="outline" className="rounded-xl" onClick={handleGenerate} disabled={submitting || !canGenerate}>
                             <FileCheck className="w-4 h-4 mr-1.5" /> {invoice?.status === 'issued' ? 'Regenerate' : 'Generate'}
                           </Button>
                           {invoice?.status === 'issued' && (
@@ -654,7 +669,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                             size="md"
                             className="flex-1 rounded-xl"
                             onClick={() => setSendModalOpen(true)}
-                            disabled={paymentType !== 'manual' && recipientEmails.filter(Boolean).length === 0}
+                            disabled={!canGenerate || (paymentType !== 'manual' && recipientEmails.filter(Boolean).length === 0)}
                           >
                             {invoice?.status === 'issued' ? 'Send' : 'Generate & Send'}
                           </Button>
