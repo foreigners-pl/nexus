@@ -598,9 +598,12 @@ export function fetchBillingQuery(queryClient: ReturnType<typeof useQueryClient>
   return queryClient.fetchQuery({
     queryKey: queryKeys.billing(idOrCode),
     queryFn: async () => {
-      const data = await fetchBillingData(idOrCode, ensureBalanceInstallment)
+      const data = await fetchBillingData(idOrCode)
       if ('case' in data && data.case?.id) {
         queryClient.setQueryData(queryKeys.billing(data.case.id), data)
+        // Balance-instalment drift self-repairs in the background — writes stay
+        // off the read path; mutations already resync server-side.
+        ensureBalanceInstallment(data.case.id).catch(() => {})
       }
       return data
     },

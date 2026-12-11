@@ -52,6 +52,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
   const [editName, setEditName] = useState('')
   const [editAmount, setEditAmount] = useState('')
   const [editDueDate, setEditDueDate] = useState('')
+  const pristineInstallment = useRef({ name: '', amount: '0', dueDate: '' })
 
   // Invoice form (lives inside the panel)
   const [invoiceName, setInvoiceName] = useState('')
@@ -108,6 +109,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
       setEditName(inst.name || '')
       setEditAmount(inst.amount?.toString() || '0')
       setEditDueDate(inst.due_date || '')
+      pristineInstallment.current = { name: inst.name || '', amount: inst.amount?.toString() || '0', dueDate: inst.due_date || '' }
       setRefundAmount(Math.abs(inst.amount || 0).toFixed(2))
     }
     const inv = (invoiceRes.data || []).find(i => i.status !== 'cancelled') || invoiceRes.data?.[0] || null
@@ -211,6 +213,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     formData.set('amount', isBalance ? String(installment.amount ?? 0) : editAmount)
     formData.set('dueDate', editDueDate)
     await updateInstallment(installment.id, caseData.id, formData)
+    pristineInstallment.current = { name: editName, amount: editAmount, dueDate: editDueDate }
     setSubmitting(false)
     await reload()
   }
@@ -464,7 +467,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
               </div>
               {!installment.paid && (
                 <div className="flex justify-end">
-                  <Button size="md" onClick={handleSaveDetails} disabled={submitting} className="rounded-xl">{submitting ? 'Saving...' : 'Save'}</Button>
+                  {(editName !== pristineInstallment.current.name || editAmount !== pristineInstallment.current.amount || editDueDate !== pristineInstallment.current.dueDate) && (
+                    <Button size="md" onClick={handleSaveDetails} disabled={submitting} className="rounded-xl">{submitting ? 'Saving...' : 'Save'}</Button>
+                  )}
                 </div>
               )}
               </div>
@@ -511,7 +516,6 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
               {/* Invoice details — editable until sent/paid */}
               {!installment.paid && invoice?.status !== 'sent' && (
                 <>
-                  <div className="border-t border-[hsl(var(--color-border))]" />
 
                   {/* Bill to — prefilled from client, editable, frozen on generate */}
                   <div className="space-y-2">

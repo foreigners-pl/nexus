@@ -342,7 +342,7 @@ export async function fetchCaseEntry(entryId: string) {
 // Billing + attachments
 // ============================================================
 
-export async function fetchBillingData(idOrCode: string, ensureBalance: (caseId: string) => Promise<unknown>) {
+export async function fetchBillingData(idOrCode: string, _ensureBalance?: (caseId: string) => Promise<unknown>) {
   const { data: caseRow } = idOrCode.startsWith('C')
     ? await supabase.from('cases').select('*').eq('case_code', idOrCode).single()
     : await supabase.from('cases').select('*').eq('id', idOrCode).single()
@@ -364,7 +364,6 @@ export async function fetchBillingData(idOrCode: string, ensureBalance: (caseId:
       .select('*')
       .eq('case_id', caseRow.id)
       .order('position', { ascending: true }),
-    ensureBalance(caseRow.id),
   ])
 
   return {
