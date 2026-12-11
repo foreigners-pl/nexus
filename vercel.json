@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/mrc",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/banking",
+      "schedule": "0 */4 * * *"
     }
   ]
 }
