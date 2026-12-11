@@ -18,6 +18,8 @@ export interface InvoiceEmailData {
 export type InvoiceEmailKind = 'initial' | 'reminder' | 'overdue'
 
 const WHATSAPP = '+48 736 286 264'
+const WHATSAPP_LINK = 'https://wa.me/48736286264'
+const LOGO_URL = 'https://nexus.foreigners.pl/email-logo.png'
 
 function daysBetween(a: Date, b: Date): number {
   const ms = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) - Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())
@@ -37,63 +39,80 @@ export function buildInvoiceEmail(d: InvoiceEmailData): { subject: string; html:
   const company = d.companyName || 'Foreigners.pl'
   const hi = `Hi${d.clientName ? ` ${d.clientName}` : ''},`
 
-  const paymentBlock = d.paymentLink
-    ? `<p style="margin: 16px 0;">
-         <a href="${d.paymentLink}" style="display: inline-block; background: #2563eb; color: #fff; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600;">Pay online</a><br>
-         <span style="color: #888; font-size: 12px;">${d.paymentLink}</span>
-       </p>`
-    : d.bank?.bankAccount
-      ? `<p style="margin: 16px 0; color: #444;">Bank transfer:<br>${d.bank.bankName || ''}<br><span style="font-family: monospace;">${d.bank.bankAccount}</span><br>Reference: ${d.docNumber}</p>`
-      : ''
+  const payButton = d.paymentLink
+    ? `<a href="${d.paymentLink}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 11px 26px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px;">Pay online</a>`
+    : ''
 
-  const details = `
-    <table style="margin: 16px 0; border-collapse: collapse; color: #333;">
-      <tr><td style="padding: 2px 16px 2px 0; color: #888;">Amount due:</td><td><strong>${amount}</strong></td></tr>
-      <tr><td style="padding: 2px 16px 2px 0; color: #888;">Due date:</td><td><strong>${d.dueDateFmt}</strong></td></tr>
-    </table>`
+  const bankBlock = !d.paymentLink && d.bank?.bankAccount
+    ? `<div style="font-size: 13px; color: #555; line-height: 1.6;">
+         Bank transfer — ${d.bank.bankName || ''}<br>
+         <span style="font-family: monospace; font-size: 13px; color: #222;">${d.bank.bankAccount}</span><br>
+         Reference: ${d.docNumber}
+       </div>`
+    : ''
+
+  const detailsCard = `
+    <div style="margin: 20px 0; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px 18px; background: #fafafa;">
+      <table style="border-collapse: collapse; font-size: 14px;">
+        <tr>
+          <td style="padding: 3px 24px 3px 0; color: #8a8f98;">Amount due</td>
+          <td style="padding: 3px 0;"><strong>${amount}</strong></td>
+        </tr>
+        <tr>
+          <td style="padding: 3px 24px 3px 0; color: #8a8f98;">Due date</td>
+          <td style="padding: 3px 0;"><strong>${d.dueDateFmt}</strong></td>
+        </tr>
+        <tr>
+          <td style="padding: 3px 24px 3px 0; color: #8a8f98;">Invoice</td>
+          <td style="padding: 3px 0;">${d.docNumber}</td>
+        </tr>
+      </table>
+      ${payButton ? `<div style="margin-top: 14px;">${payButton}</div>` : ''}
+      ${bankBlock ? `<div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #e5e7eb;">${bankBlock}</div>` : ''}
+    </div>`
 
   let subject: string
-  let body: string
+  let intro: string
+  let closing: string
 
   if (kind === 'initial') {
     subject = `Invoice ${d.docNumber} from ${company} – Due ${d.dueDateFmt}`
-    body = `
-      <p>${hi}</p>
-      <p>Please find your invoice <strong>${d.docNumber}</strong> for <strong>${amount}</strong> from ${company}.</p>
-      ${details}
-      ${paymentBlock}
-      <p>Please complete the payment by <strong>${d.dueDateFmt}</strong>.</p>
-      <p>If you have any questions or need assistance with the payment, feel free to message us on WhatsApp at <strong>${WHATSAPP}</strong>.</p>`
+    intro = `Please find your invoice <strong>${d.docNumber}</strong> for <strong>${amount}</strong> attached to this email. You can make the payment${d.paymentLink ? ' using the button below' : ' with the details below'}:`
+    closing = `Please complete the payment by <strong>${d.dueDateFmt}</strong>. If you have any questions or need assistance with the payment, feel free to message us on WhatsApp at <a href="${WHATSAPP_LINK}" style="color: #2563eb; text-decoration: none;"><strong>${WHATSAPP}</strong></a>.`
   } else if (kind === 'reminder') {
     const dueIn = !d.dueDateIso
       ? 'is due for payment'
       : days === 0
-        ? 'is due <strong>today</strong>'
+        ? `is due <strong>today</strong>, ${d.dueDateFmt}`
         : `is due in <strong>${days} day${days === 1 ? '' : 's'}</strong>, on ${d.dueDateFmt}`
-    subject = `Reminder: Invoice ${d.docNumber}${d.dueDateIso ? ` due in ${days} day${days === 1 ? '' : 's'}` : ''} – ${company}`
-    body = `
-      <p>${hi}</p>
-      <p>This is a friendly reminder that your payment of <strong>${amount}</strong> (Invoice ${d.docNumber}) ${dueIn}.</p>
-      ${details}
-      ${paymentBlock}
-      <p>If you have already sent the payment, thank you and please disregard this message. If you have any questions or need to share payment confirmation, reach out to us on WhatsApp at <strong>${WHATSAPP}</strong>.</p>`
+    subject = days === 0 && d.dueDateIso
+      ? `Action required: Invoice ${d.docNumber} is due today – ${company}`
+      : `Reminder: Invoice ${d.docNumber}${d.dueDateIso ? ` due in ${days} day${days === 1 ? '' : 's'}` : ''} – ${company}`
+    intro = `${days === 0 && d.dueDateIso ? 'This is a reminder that your payment' : 'This is a quick reminder that your payment'} of <strong>${amount}</strong> (Invoice ${d.docNumber}) ${dueIn}. The invoice is attached for reference — you can make the payment${d.paymentLink ? ' using the button below' : ' with the details below'}:`
+    closing = `If you've already sent the payment, thank you and please disregard this message. If you have any questions or need to share payment confirmation, reach out to us on WhatsApp at <a href="${WHATSAPP_LINK}" style="color: #2563eb; text-decoration: none;"><strong>${WHATSAPP}</strong></a>.`
   } else {
     subject = `Overdue notice: Invoice ${d.docNumber} is ${days} day${days === 1 ? '' : 's'} past due – ${company}`
-    body = `
-      <p>${hi}</p>
-      <p>Your payment of <strong>${amount}</strong> (Invoice ${d.docNumber}) is currently <strong style="color: #dc2626;">${days} day${days === 1 ? '' : 's'} late</strong>, as the due date was ${d.dueDateFmt}.</p>
-      ${details}
-      ${paymentBlock}
-      <p>Please settle this balance as soon as possible. Note that if payment is not received, your case with ${company} may be suspended until the overdue balance is cleared.</p>
-      <p>If you have already made the payment or need to discuss your schedule, please message us on WhatsApp at <strong>${WHATSAPP}</strong> and let us know.</p>`
+    intro = `Your payment of <strong>${amount}</strong> (Invoice ${d.docNumber}) is currently <strong style="color: #dc2626;">${days} day${days === 1 ? '' : 's'} late</strong>, as the due date was ${d.dueDateFmt}. Please settle the balance${d.paymentLink ? ' using the button below' : ' with the details below'}:`
+    closing = `Please note that if the payment is not received, your case with ${company} may be suspended until the overdue balance is cleared. If you've already made the payment or need to discuss your schedule, please message us on WhatsApp at <a href="${WHATSAPP_LINK}" style="color: #2563eb; text-decoration: none;"><strong>${WHATSAPP}</strong></a> and let us know.`
   }
 
-  const html = `
-    <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 560px; padding: 24px; color: #222;">
-      <h2 style="margin: 0 0 16px;">${company}</h2>
-      ${body}
-      <p style="margin-top: 24px;">Best regards,<br>${company} Team</p>
-    </div>`
+  const html = `<!DOCTYPE html>
+<html>
+<body style="margin: 0; padding: 0; background: #ffffff;">
+  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 560px; padding: 28px 24px; color: #1f2937; font-size: 14px; line-height: 1.65;">
+    <div style="margin-bottom: 24px;">
+      <span style="display: inline-block; background: #ffffff; padding: 6px 10px; border-radius: 6px;">
+        <img src="${LOGO_URL}" alt="${company}" width="150" style="display: block; width: 150px; height: auto;" />
+      </span>
+    </div>
+    <p style="margin: 0 0 14px;">${hi}</p>
+    <p style="margin: 0 0 4px;">${intro}</p>
+    ${detailsCard}
+    <p style="margin: 0 0 14px;">${closing}</p>
+    <p style="margin: 28px 0 0; color: #1f2937;">Best regards,<br><strong>${company} Team</strong></p>
+  </div>
+</body>
+</html>`
 
   return { subject, html }
 }
