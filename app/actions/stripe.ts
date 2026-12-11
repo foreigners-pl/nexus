@@ -281,6 +281,51 @@ export async function createStripeInvoice(
 }
 
 /**
+ * Finalize a Stripe invoice WITHOUT sending Stripe's own email — the hosted
+ * payment page goes live and its URL is stored, while the unified Resend
+ * email carries the link to the client instead.
+ */
+export async function finalizeStripeInvoice(invoiceId: string): Promise<{ success?: boolean; error?: string }> {
+  const supabase = await createClient()
+
+  const { data: invoice, error: invoiceError } = await supabase
+    .from('invoices')
+    .select('stripe_invoice_id, case_id')
+    .eq('id', invoiceId)
+    .single()
+
+  if (invoiceError || !invoice?.stripe_invoice_id) {
+    return { error: 'Invoice not found or not linked to Stripe' }
+  }
+
+  try {
+    let stripeInvoice = await getStripe().invoices.retrieve(invoice.stripe_invoice_id)
+    if (stripeInvoice.status === 'draft') {
+      stripeInvoice = await getStripe().invoices.finalizeInvoice(invoice.stripe_invoice_id)
+    }
+
+    const { error: updateError } = await supabase
+      .from('invoices')
+      .update({
+        stripe_hosted_invoice_url: stripeInvoice.hosted_invoice_url,
+        stripe_invoice_pdf: stripeInvoice.invoice_pdf,
+        payment_link: stripeInvoice.hosted_invoice_url,
+      })
+      .eq('id', invoiceId)
+
+    if (updateError) {
+      console.error('Error storing finalized invoice URLs:', updateError)
+    }
+
+    revalidatePath(`/cases/${invoice.case_id}`)
+    return { success: true }
+  } catch (err: any) {
+    console.error('Stripe invoice finalize failed:', err)
+    return { error: err.message || 'Failed to finalize invoice' }
+  }
+}
+
+/**
  * Finalize and send a Stripe invoice
  */
 export async function sendStripeInvoice(invoiceId: string): Promise<{ success?: boolean; error?: string }> {
@@ -654,10 +699,11 @@ export async function getInvoicePaymentLink(invoiceId: string): Promise<{ url?: 
 
   // If no Stripe invoice yet, create one
   if (!invoice.stripe_invoice_id) {
-    const createResult = await createStripeInvoice(invoiceId, { autoSend: true })
+    const createResult = await createStripeInvoice(invoiceId, { autoSend: false })
     if (createResult.error) {
       return { error: createResult.error }
     }
+    await finalizeStripeInvoice(invoiceId)
     
     // Fetch updated invoice
     const { data: updatedInvoice } = await supabase

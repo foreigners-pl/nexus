@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { logActivityForUsers } from './dashboard'
+import { buildInvoiceEmail } from '@/lib/invoice-email'
 import { buildInvoicePdf, type InvoiceBillTo } from '@/lib/invoice-pdf'
 
 const FROM_ADDRESS = 'Foreigners.pl <noreply@foreigners.pl>'
@@ -265,20 +266,18 @@ async function _sendInvoiceEmail(
     body: JSON.stringify({
       from: FROM_ADDRESS,
       to: recipients,
-      subject: `Invoice ${docNumber} from ${company?.company_name || 'Foreigners.pl'}`,
-      html: `
-        <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
-          <h2 style="margin: 0 0 16px;">${company?.company_name || 'Foreigners.pl'}</h2>
-          <p>Hi${billTo.name ? ` ${billTo.name}` : ''},</p>
-          <p>Please find attached invoice <strong>${docNumber}</strong> for <strong>${serviceNames}</strong>.</p>
-          <p>Amount due: <strong>${Math.abs(invoice.amount || 0).toFixed(2)} ${(invoice.currency || 'PLN').toUpperCase()}</strong><br>
-          Due date: <strong>${fmt(invoice.due_date || installment?.due_date)}</strong></p>
-          ${company?.bank_account && invoice.payment_method !== 'cash'
-            ? `<p style="color: #666; font-size: 13px;">Bank transfer:<br>${company.bank_name || ''}<br><span style="font-family: monospace;">${company.bank_account}</span><br>Reference: ${docNumber}</p>`
-            : ''}
-          <p style="color: #666; font-size: 13px; margin-top: 32px;">— ${company?.company_name || 'Foreigners.pl'}</p>
-        </div>
-      `,
+      ...buildInvoiceEmail({
+        docNumber,
+        clientName: billTo.name,
+        amount: invoice.amount || 0,
+        currency: (invoice.currency || 'PLN'),
+        dueDateIso: invoice.due_date || installment?.due_date || null,
+        dueDateFmt: fmt(invoice.due_date || installment?.due_date),
+        paymentLink: invoice.payment_link || null,
+        bank: invoice.payment_method === 'cash' ? null : { bankName: company?.bank_name, bankAccount: company?.bank_account },
+        companyName: company?.company_name || 'Foreigners.pl',
+        firstSend: !invoice.sent_at,
+      }),
       attachments: [
         {
           filename: `${docNumber.replace(/\//g, '-')}.pdf`,

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { updateInstallment, deleteInstallment } from '@/app/actions/installments'
 import { recordManualPayment, recordRefund, issueInvoice, duplicateInvoice, sendInvoiceEmail } from '@/app/actions/invoices'
-import { createStripeInvoice, voidStripeInvoice, markStripeInvoicePaid, sendInvoiceReceipt, resendStripeInvoiceEmail, syncInvoiceStatus } from '@/app/actions/stripe'
+import { createStripeInvoice, finalizeStripeInvoice, voidStripeInvoice, markStripeInvoicePaid, sendInvoiceReceipt, syncInvoiceStatus } from '@/app/actions/stripe'
 import { createMrcCharge } from '@/app/actions/mrc'
 import { Loader2, Receipt, Download, FileCheck, Plus, X, Copy, Repeat } from 'lucide-react'
 import { usePaneBack } from '@/lib/panes'
@@ -172,7 +172,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
       setSubmitting(true)
       try {
         const result = doc === 'invoice'
-          ? await resendStripeInvoiceEmail(invoice.id)
+          ? await sendInvoiceEmail(invoice.id, caseData.id)
           : await sendInvoiceReceipt(invoice.id)
         if (result.error) { alert(`Error: ${result.error}`); return }
         alert(doc === 'invoice' ? 'Invoice sent' : 'Receipt sent')
@@ -254,12 +254,16 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
 
       if (paymentType === 'online') {
         const stripeResult = await createStripeInvoice(inv.id, {
-          autoSend: true,
+          autoSend: false,
           paymentType: 'online',
           dueDate: installment.due_date || undefined,
           email: recipientEmails[0] || sendEmail || undefined,
         })
         if (stripeResult.error) { alert(`Stripe error: ${stripeResult.error}`); return }
+        const fin = await finalizeStripeInvoice(inv.id)
+        if (fin.error) { alert(`Stripe error: ${fin.error}`); return }
+        const emailResult = await sendInvoiceEmail(inv.id, caseData.id)
+        if (emailResult.error) { alert(`Error: ${emailResult.error}`); return }
       } else {
         const sendResult = await sendInvoiceEmail(inv.id, caseData.id)
         if (sendResult.error) { alert(`Error: ${sendResult.error}`); return }
