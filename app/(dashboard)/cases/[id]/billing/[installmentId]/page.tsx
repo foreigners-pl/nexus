@@ -472,7 +472,6 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
               <div className="border-t border-[hsl(var(--color-border))]" />
 
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Invoice & payment</h3>
                 {invoice?.invoice_number && invoice.status !== 'cancelled' && (
                   <span className="text-xs font-mono text-[hsl(var(--color-text-secondary))]">{invoice.invoice_number}</span>
                 )}
@@ -512,14 +511,11 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
               {/* Invoice details — editable until sent/paid */}
               {!installment.paid && invoice?.status !== 'sent' && (
                 <>
-                  <div>
-                    <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Invoice title</label>
-                    <Input value={invoiceName} onChange={(e) => setInvoiceName(e.target.value)} />
-                  </div>
+                  <div className="border-t border-[hsl(var(--color-border))]" />
 
                   {/* Bill to — prefilled from client, editable, frozen on generate */}
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-[hsl(var(--color-text-secondary))] uppercase tracking-wide">Bill to</div>
+                    <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Bill to</div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <Input value={billTo.name || ''} onChange={(e) => setBillTo({ ...billTo, name: e.target.value })} placeholder="Client name" />
                       <Input value={billTo.company || ''} onChange={(e) => setBillTo({ ...billTo, company: e.target.value })} placeholder="Company (optional)" />
@@ -531,8 +527,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                   </div>
 
                   {/* Recipients — default client email + extra addresses */}
+<div className="border-t border-[hsl(var(--color-border))]" />
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-[hsl(var(--color-text-secondary))] uppercase tracking-wide">Send to</div>
+                    <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Send to</div>
                     {recipientEmails.map((email, i) => (
                       <div key={i} className="flex gap-2">
                         <Input
@@ -559,8 +556,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                     </button>
                   </div>
 
+<div className="border-t border-[hsl(var(--color-border))]" />
                   <div>
-                    <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-2">Payment method</label>
+                    <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))] mb-2">Payment method</div>
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         onClick={() => setPaymentType('online')}
@@ -585,6 +583,8 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                       </button>
                     </div>
                   </div>
+<div className="border-t border-[hsl(var(--color-border))]" />
+                  <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Additional</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Discount from original (PLN)</label>
@@ -602,7 +602,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                 </>
               )}
 
+<div className="border-t border-[hsl(var(--color-border))]" />
               {/* Actions */}
+              <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Actions</div>
               <div className="space-y-2">
                 {installment.paid ? (
                   <div className="grid grid-cols-2 gap-2">

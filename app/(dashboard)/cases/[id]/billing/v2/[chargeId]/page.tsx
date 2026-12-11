@@ -618,13 +618,9 @@ export default function ChargePage({ params }: ChargePageProps) {
           {/* Invoice details — editable until sent/paid */}
           {!isPaid && invoice?.status !== 'sent' && (
             <>
-              <div>
-                <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Invoice title</label>
-                <Input value={invoiceName} onChange={(e) => setInvoiceName(e.target.value)} />
-              </div>
-
               <div className="space-y-2">
-                <div className="text-xs font-medium text-[hsl(var(--color-text-secondary))] uppercase tracking-wide">Bill to</div>
+                <div className="border-t border-[hsl(var(--color-border))]" />
+                  <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Bill to</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input value={billTo.name || ''} onChange={(e) => setBillTo({ ...billTo, name: e.target.value })} placeholder="Client name" />
                   <Input value={billTo.company || ''} onChange={(e) => setBillTo({ ...billTo, company: e.target.value })} placeholder="Company (optional)" />
@@ -636,7 +632,8 @@ export default function ChargePage({ params }: ChargePageProps) {
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-medium text-[hsl(var(--color-text-secondary))] uppercase tracking-wide">Send to</div>
+                <div className="border-t border-[hsl(var(--color-border))]" />
+                  <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Send to</div>
                 {recipientEmails.map((email, i) => (
                   <div key={i} className="flex gap-2">
                     <Input
@@ -658,7 +655,8 @@ export default function ChargePage({ params }: ChargePageProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-2">Payment method</label>
+                <div className="border-t border-[hsl(var(--color-border))]" />
+                  <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))] mb-2">Payment method</div>
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => setPaymentType('online')}
@@ -683,7 +681,9 @@ export default function ChargePage({ params }: ChargePageProps) {
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="border-t border-[hsl(var(--color-border))]" />
+                  <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Additional</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Discount from original (PLN)</label>
                   <Input type="number" min={0} value={discountAmount} onChange={(e) => setDiscountAmount(e.target.value)} placeholder="0" />
@@ -700,7 +700,9 @@ export default function ChargePage({ params }: ChargePageProps) {
             </>
           )}
 
-          {/* Actions */}
+          <div className="border-t border-[hsl(var(--color-border))]" />
+              {/* Actions */}
+              <div className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">Actions</div>
           <div className="space-y-2">
             {isPaid && invoice ? (
               <div className="grid grid-cols-2 gap-2">
