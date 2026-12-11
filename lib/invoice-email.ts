@@ -89,7 +89,7 @@ export function buildInvoiceEmail(d: InvoiceEmailData): { subject: string; html:
   }
 
   const html = `
-    <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #222;">
+    <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 560px; padding: 24px; color: #222;">
       <h2 style="margin: 0 0 16px;">${company}</h2>
       ${body}
       <p style="margin-top: 24px;">Best regards,<br>${company} Team</p>
