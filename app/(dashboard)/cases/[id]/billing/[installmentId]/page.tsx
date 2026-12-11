@@ -669,7 +669,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                         <FileCheck className="w-4 h-4 mr-1.5" /> Generate
                       </Button>
                     )}
-                    <Button size="md" className="bg-green-600 hover:bg-green-700 text-white w-full rounded-xl shadow-[0_2px_12px_rgba(22,163,74,0.3)] hover:shadow-[0_4px_16px_rgba(22,163,74,0.4)]" onClick={() => { setPaidDate(new Date().toISOString().slice(0, 10)); setPaidModalOpen(true) }}>Mark as Paid</Button>
+                    {(invoice?.status === 'issued' || invoice?.status === 'sent') && (
+                      <Button size="md" className="bg-green-600 hover:bg-green-700 text-white w-full rounded-xl shadow-[0_2px_12px_rgba(22,163,74,0.3)] hover:shadow-[0_4px_16px_rgba(22,163,74,0.4)]" onClick={() => { setPaidDate(new Date().toISOString().slice(0, 10)); setPaidModalOpen(true) }}>Mark as Paid</Button>
+                    )}
                   </>
                 )}
               </div>
