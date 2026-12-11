@@ -7,7 +7,7 @@ import { SubPageHeader } from '@/components/shared/SubPageHeader'
 import { Modal } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { updateInstallment, deleteInstallment } from '@/app/actions/installments'
+import { updateInstallment, deleteInstallment, addInstallment } from '@/app/actions/installments'
 import { recordManualPayment, recordRefund, issueInvoice, duplicateInvoice, sendInvoiceEmail } from '@/app/actions/invoices'
 import { createStripeInvoice, finalizeStripeInvoice, voidStripeInvoice, markStripeInvoicePaid, sendInvoiceReceipt, syncInvoiceStatus } from '@/app/actions/stripe'
 import { createMrcCharge } from '@/app/actions/mrc'
@@ -106,10 +106,11 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     const inst = instRes.data
     setInstallment(inst)
     if (inst) {
-      setEditName(inst.name || '')
+      const autoName = inst.name || (inst.is_balance ? 'Final payment' : inst.is_down_payment ? 'Down Payment' : `Installment ${(allInstRes.data || []).filter((i: any) => (i.amount || 0) >= 0 && !i.is_balance).findIndex((i: any) => i.id === inst.id) + 1}`)
+      setEditName(autoName)
       setEditAmount(inst.amount?.toString() || '0')
       setEditDueDate(inst.due_date || '')
-      pristineInstallment.current = { name: inst.name || '', amount: inst.amount?.toString() || '0', dueDate: inst.due_date || '' }
+      pristineInstallment.current = { name: autoName, amount: inst.amount?.toString() || '0', dueDate: inst.due_date || '' }
       setRefundAmount(Math.abs(inst.amount || 0).toFixed(2))
     }
     const inv = (invoiceRes.data || []).find(i => i.status !== 'cancelled') || invoiceRes.data?.[0] || null
@@ -291,6 +292,22 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     }
   }
 
+  // Duplicate this installment with the due date shifted one month forward
+  const handleNextInstallment = async () => {
+    if (!installment || !caseData) return
+    setSubmitting(true)
+    try {
+      const base = installment.due_date ? new Date(installment.due_date + 'T12:00:00') : new Date()
+      base.setMonth(base.getMonth() + 1)
+      const iso = base.toISOString().slice(0, 10)
+      const result = await addInstallment(caseData.id, Math.abs(installment.amount || 0), iso, installment.automatic_invoice || false, editName.trim() || undefined)
+      if ((result as any)?.error) { flashError((result as any).error); return }
+      flashSuccess(`Next installment added, due ${formatDate(iso)}`)
+      window.dispatchEvent(new CustomEvent('nexus:case-data-changed', { detail: { caseId: caseData.id } }))
+      await reload()
+    } finally { setSubmitting(false) }
+  }
+
   const handleDuplicate = async () => {
     if (!invoice || !caseData) return
     setSubmitting(true)
@@ -409,7 +426,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
   // due date, bill-to name, and at least one recipient email.
   const generateBlockers: string[] = []
   if (installment) {
-    if (!(invoiceName.trim() || displayName).trim()) generateBlockers.push('title')
+    if (!editName.trim()) generateBlockers.push('title')
     if (!Number(installment.amount)) generateBlockers.push('amount')
     if (!installment.due_date) generateBlockers.push('due date')
     if (!(billTo.name || '').trim()) generateBlockers.push('bill-to name')
@@ -489,31 +506,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
               <div className="border-t border-[hsl(var(--color-border))]" />
 
               <div className="flex items-center justify-between">
-                {invoice?.invoice_number && invoice.status !== 'cancelled' && (
-                  <span className="text-xs font-mono text-[hsl(var(--color-text-secondary))]">{invoice.invoice_number}</span>
-                )}
               </div>
-
-              {/* ISSUED — generated, not yet sent */}
-              {!installment.paid && invoice?.status === 'issued' && (
-                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-1">
-                  <div className="text-sm font-medium text-[hsl(var(--color-text-primary))]">{invoice.invoice_name}</div>
-                  <div className="text-xs text-[hsl(var(--color-text-secondary))]">
-                    Generated {formatDate(invoice.issued_at)}{invoice.due_date ? ` · due ${formatDate(invoice.due_date)}` : ''}
-                  </div>
-                </div>
-              )}
-
-              {/* SENT */}
-              {!installment.paid && invoice?.status === 'sent' && (
-                <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 space-y-1">
-                  <div className="text-sm font-medium text-[hsl(var(--color-text-primary))]">{invoice.invoice_name}</div>
-                  <div className="text-xs text-[hsl(var(--color-text-secondary))]">
-                    Sent {formatDate(invoice.sent_at)}{invoice.recipient_emails?.length ? ` to ${invoice.recipient_emails.join(', ')}` : invoice.sent_to_email ? ` to ${invoice.sent_to_email}` : ''}
-                    {invoice.due_date ? ` · due ${formatDate(invoice.due_date)}` : ''}
-                  </div>
-                </div>
-              )}
 
               {/* PAID */}
               {installment.paid && (
@@ -652,34 +645,43 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                           <Download className="w-4 h-4 mr-1.5" /> Download
                         </Button>
                         <Button size="md" variant="outline" className="rounded-xl" onClick={() => handleSendDoc('invoice')} disabled={submitting}>Resend</Button>
+                        <Button size="md" variant="ghost" className="rounded-xl text-red-400 hover:bg-red-500/10" onClick={handleVoidInvoice} disabled={submitting}>Cancel</Button>
+                      </div>
+                    ) : invoice?.status === 'issued' ? (
+                      <div className="flex items-center gap-2">
+                        <Button size="md" variant="outline" className="rounded-xl" onClick={() => openDoc('invoice')}>
+                          <Download className="w-4 h-4 mr-1.5" /> Download
+                        </Button>
+                        <Button
+                          size="md"
+                          className="flex-1 rounded-xl"
+                          onClick={() => setSendModalOpen(true)}
+                          disabled={!canGenerate || (paymentType !== 'manual' && recipientEmails.filter(Boolean).length === 0)}
+                        >
+                          Send email
+                        </Button>
+                        <Button size="md" variant="ghost" className="rounded-xl text-red-400 hover:bg-red-500/10" onClick={handleVoidInvoice} disabled={submitting}>
+                          Cancel
+                        </Button>
                       </div>
                     ) : (
-                      <>
-                        {/* Generate → review → send flow */}
-                        <div className="flex items-center gap-2">
-                          <Button size="md" variant="outline" className="rounded-xl" onClick={handleGenerate} disabled={submitting || !canGenerate}>
-                            <FileCheck className="w-4 h-4 mr-1.5" /> {invoice?.status === 'issued' ? 'Regenerate' : 'Generate'}
-                          </Button>
-                          {invoice?.status === 'issued' && (
-                            <Button size="md" variant="outline" className="rounded-xl" onClick={() => openDoc('invoice')}>
-                              <Download className="w-4 h-4 mr-1.5" /> Preview
-                            </Button>
-                          )}
-                          <Button
-                            size="md"
-                            className="flex-1 rounded-xl"
-                            onClick={() => setSendModalOpen(true)}
-                            disabled={!canGenerate || (paymentType !== 'manual' && recipientEmails.filter(Boolean).length === 0)}
-                          >
-                            {invoice?.status === 'issued' ? 'Send' : 'Generate & Send'}
-                          </Button>
-                        </div>
-                      </>
+                      <Button size="md" className="w-full rounded-xl" onClick={handleGenerate} disabled={submitting || !canGenerate}>
+                        <FileCheck className="w-4 h-4 mr-1.5" /> Generate
+                      </Button>
                     )}
                     <Button size="md" className="bg-green-600 hover:bg-green-700 text-white w-full rounded-xl shadow-[0_2px_12px_rgba(22,163,74,0.3)] hover:shadow-[0_4px_16px_rgba(22,163,74,0.4)]" onClick={() => { setPaidDate(new Date().toISOString().slice(0, 10)); setPaidModalOpen(true) }}>Mark as Paid</Button>
                   </>
                 )}
               </div>
+
+              {/* Next installment — duplicate with due date +1 month */}
+              {!installment.paid && !isBalance && (
+                <div className="pt-1">
+                  <Button size="sm" variant="outline" className="rounded-xl" onClick={handleNextInstallment} disabled={submitting}>
+                    <Copy className="w-3.5 h-3.5 mr-1" /> Next installment
+                  </Button>
+                </div>
+              )}
 
               {/* Secondary actions — sent/issued invoice or any existing invoice */}
               {!installment.paid && (invoice?.status === 'sent' || invoice?.status === 'issued' || invoice?.status === 'draft') && (
@@ -687,27 +689,12 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                   {invoice?.status === 'sent' && (
                     <Button size="sm" variant="outline" onClick={handleSyncStatus} disabled={submitting}>Check status</Button>
                   )}
-                  {invoice && (
-                    <Button size="sm" variant="outline" onClick={handleDuplicate} disabled={submitting}>
-                      <Copy className="w-3.5 h-3.5 mr-1" /> Duplicate
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" className="text-red-400 hover:bg-red-500/10" onClick={handleVoidInvoice} disabled={submitting}>
-                    {invoice?.status === 'draft' ? 'Cancel Draft' : 'Cancel Invoice'}
-                  </Button>
                 </div>
               )}
 
               {/* Paid extras */}
               {installment.paid && (
                 <>
-                  <div className="flex flex-wrap gap-2">
-                    {invoice && (
-                      <Button size="sm" variant="outline" onClick={handleDuplicate} disabled={submitting}>
-                        <Copy className="w-3.5 h-3.5 mr-1" /> Duplicate
-                      </Button>
-                    )}
-                  </div>
                   {!refundOpen ? (
                     <div>
                       <Button size="md" variant="outline" className="w-full rounded-xl text-orange-500" onClick={() => setRefundOpen(true)}>Refund</Button>
@@ -735,15 +722,6 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                 </>
               )}
 
-              {/* Convert to MRC */}
-              {!installment.paid && !isBalance && (
-                <button
-                  onClick={() => setMrcModalOpen(true)}
-                  className="flex items-center gap-1.5 text-sm text-[hsl(var(--color-text-secondary))] hover:text-[hsl(var(--color-primary))]"
-                >
-                  <Repeat className="w-4 h-4" /> Make monthly recurring (MRC)
-                </button>
-              )}
             </div>
 
           </>

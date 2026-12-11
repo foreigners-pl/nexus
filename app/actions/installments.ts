@@ -111,7 +111,7 @@ export async function setCaseTotal(caseId: string, amount: number | null) {
   return { success: true }
 }
 
-export async function addInstallment(caseId: string, amount: number, dueDate?: string, automaticInvoice: boolean = false) {
+export async function addInstallment(caseId: string, amount: number, dueDate?: string, automaticInvoice: boolean = false, name?: string) {
   const supabase = await createClient()
 
   // Get the next position
@@ -135,6 +135,7 @@ export async function addInstallment(caseId: string, amount: number, dueDate?: s
       automatic_invoice: automaticInvoice,
       is_down_payment: false,
       position: nextPosition,
+      name: name || null,
     })
 
   if (error) {
