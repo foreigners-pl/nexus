@@ -6,6 +6,7 @@ import {
   downloadFile, uploadFile, updateFileContent, getFileMeta, type DriveFile,
 } from '@/lib/drive'
 import { parseStatementText, type SaleRow } from '@/lib/accounting/statement'
+import { createClient } from '@/lib/supabase/server'
 import { generateRegister } from '@/lib/accounting/register'
 
 const MONTH_PL = [
@@ -122,6 +123,36 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
     const { extractText } = await import('unpdf')
     const { text } = await extractText(new Uint8Array(buf))
     sales = parseStatementText(Array.isArray(text) ? text.join('\n') : text)
+  }
+
+  // Match bank-transfer credits against invoices in Nexus. An invoice covers
+  // one payment of the same gross (amount minus discount); greedy one-to-one
+  // consumption so N identical invoices cover exactly N identical payments.
+  // Stripe payouts are aggregated batches — never matchable, excluded.
+  try {
+    const supabase = await createClient()
+    const { data: invs } = await supabase
+      .from('invoices')
+      .select('id, amount, discount_amount, status')
+      .neq('status', 'cancelled')
+    const pool = new Map<number, number>()
+    for (const inv of invs || []) {
+      const cents = Math.round(((inv.amount || 0) - (inv.discount_amount || 0)) * 100)
+      pool.set(cents, (pool.get(cents) || 0) + 1)
+    }
+    for (const sale of sales) {
+      if (sale.channel !== 'Bank') continue
+      const cents = Math.round(sale.gross * 100)
+      const left = pool.get(cents) || 0
+      if (left > 0) {
+        pool.set(cents, left - 1)
+        sale.missingInvoice = false
+      } else {
+        sale.missingInvoice = true
+      }
+    }
+  } catch {
+    // matching is informational — never break the scan over it
   }
 
   const templateAvailable = !!(await findTemplate(year, month, docs))

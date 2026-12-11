@@ -194,6 +194,29 @@ export default function AccountingPage() {
             )}
           </div>
 
+          {/* payments with no matching invoice in Nexus */}
+          {sales.some(r => r.missingInvoice) && (
+            <>
+              <p className={section}>Missing an invoice ({sales.filter(r => r.missingInvoice).length})</p>
+              <ul className="rounded-xl border border-amber-400/30 bg-amber-400/5 divide-y divide-amber-400/20 mb-6">
+                {sales.filter(r => r.missingInvoice).map((r, i) => (
+                  <li key={i} className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-xs text-[hsl(var(--color-text-secondary))] w-20 shrink-0">{r.date}</span>
+                    <span className="text-sm font-semibold text-[hsl(var(--color-text-primary))] w-24 shrink-0">
+                      {r.gross.toLocaleString('pl-PL', { minimumFractionDigits: 2 })} zł
+                    </span>
+                    <span className="flex-1 min-w-0 truncate text-sm text-[hsl(var(--color-text-primary))]">{r.payer || 'Unknown payer'}</span>
+                    {r.note && (
+                      <span className="hidden md:block flex-1 min-w-0 truncate text-[11px] text-[hsl(var(--color-text-secondary))] opacity-70" title={r.note}>
+                        {r.note}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
           <div className="flex items-center justify-between py-3 mb-4">
             <p className="text-sm text-[hsl(var(--color-text-secondary))]">
               {included.length} row{included.length === 1 ? '' : 's'} · gross{' '}
