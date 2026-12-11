@@ -351,7 +351,7 @@ export async function fetchBillingData(idOrCode: string, ensureBalance: (caseId:
 
   // ensureBalance is the balance-installment resync server action (a write —
   // stays server-side). Runs in parallel with the client/phone/service reads.
-  const [clientRes, phoneRes, servicesRes] = await Promise.all([
+  const [clientRes, phoneRes, servicesRes, instRes] = await Promise.all([
     caseRow.client_id
       ? supabase.from('clients').select('*').eq('id', caseRow.client_id).single()
       : Promise.resolve({ data: null }),
@@ -359,14 +359,13 @@ export async function fetchBillingData(idOrCode: string, ensureBalance: (caseId:
       ? supabase.from('contact_numbers').select('country_code, number').eq('client_id', caseRow.client_id).limit(1).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from('case_services').select('*, services(*)').eq('case_id', caseRow.id),
+    supabase
+      .from('installments')
+      .select('*')
+      .eq('case_id', caseRow.id)
+      .order('position', { ascending: true }),
     ensureBalance(caseRow.id),
   ])
-
-  const instRes = await supabase
-    .from('installments')
-    .select('*')
-    .eq('case_id', caseRow.id)
-    .order('position', { ascending: true })
 
   return {
     case: caseRow,

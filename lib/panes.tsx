@@ -141,6 +141,32 @@ export function PaneProvider({ children }: { children: React.ReactNode }) {
     }
   }, [pathname])
 
+  // Persist the open pane stack per base path so a page reload restores it
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('nexus:panes:' + pathname, JSON.stringify(panes.filter(p => !p.closing).map(p => p.key)))
+    } catch {}
+  }, [panes, pathname])
+
+  // Restore the pane stack once on mount if the base path matches a saved stack
+  const restored = useRef(false)
+  useEffect(() => {
+    if (restored.current || typeof window === 'undefined' || window.innerWidth < 768) return
+    restored.current = true
+    try {
+      const saved = sessionStorage.getItem('nexus:panes:' + pathname)
+      if (!saved) return
+      const hrefs: string[] = JSON.parse(saved)
+      if (!Array.isArray(hrefs) || !hrefs.length) return
+      const nodes: { key: string; node: React.ReactNode }[] = []
+      for (const href of hrefs) {
+        const node = renderPaneRoute(href)
+        if (node) nodes.push({ key: href, node })
+      }
+      if (nodes.length) setPanes(nodes)
+    } catch {}
+  }, [])
+
   const openPane = (node: React.ReactNode, key: string, atLevel: number) => {
     setPanes(prev => {
       // Same pane already open at this level — just truncate anything deeper
