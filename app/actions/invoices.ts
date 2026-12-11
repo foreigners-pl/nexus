@@ -256,6 +256,16 @@ async function _sendInvoiceEmail(
     paymentLink: invoice.payment_link,
   })
 
+  // Stripe invoices attach Stripe's own invoice PDF — the document the
+  // client actually pays. The in-house PDF above stays as the fallback.
+  let pdfOut: any = pdf
+  if (invoice.stripe_invoice_pdf) {
+    try {
+      const pdfRes = await fetch(invoice.stripe_invoice_pdf, { signal: AbortSignal.timeout(15000) })
+      if (pdfRes.ok) pdfOut = new Uint8Array(await pdfRes.arrayBuffer())
+    } catch { /* keep the in-house pdf */ }
+  }
+
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) return { error: 'Email is not configured' }
 
@@ -281,7 +291,7 @@ async function _sendInvoiceEmail(
       attachments: [
         {
           filename: `${docNumber.replace(/\//g, '-')}.pdf`,
-          content: Buffer.from(pdf).toString('base64'),
+          content: Buffer.from(pdfOut).toString('base64'),
         },
       ],
     }),
