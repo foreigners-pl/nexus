@@ -34,6 +34,17 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
   const [installments, setInstallments] = useState<Installment[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [flash, setFlash] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
+  const [confirmState, setConfirmState] = useState<{ text: string; danger?: boolean; resolve: (v: boolean) => void } | null>(null)
+  const askConfirm = (text: string, danger = false) =>
+    new Promise<boolean>(resolve => setConfirmState({ text, danger, resolve }))
+  const flashError = (text: string) => setFlash({ kind: 'error', text })
+  const flashSuccess = (text: string) => setFlash({ kind: 'success', text })
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 5000)
+    return () => clearTimeout(t)
+  }, [flash])
   const isMounted = useRef(true)
   const supabase = createClient()
 
@@ -168,22 +179,22 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     if (!installment || !caseData) return
     const to = invoice?.sent_to_email || sendEmail || client?.contact_email || ''
     if (invoice?.stripe_invoice_id) {
-      if (!confirm(`Send ${doc} to ${to || 'the customer'}?`)) return
+      if (!(await askConfirm(`Send ${doc} to ${to || 'the customer'}?`))) return
       setSubmitting(true)
       try {
         const result = doc === 'invoice'
           ? await sendInvoiceEmail(invoice.id, caseData.id)
           : await sendInvoiceReceipt(invoice.id)
-        if (result.error) { alert(`Error: ${result.error}`); return }
-        alert(doc === 'invoice' ? 'Invoice sent' : 'Receipt sent')
+        if (result.error) { flashError(`Error: ${result.error}`); return }
+        flashSuccess(doc === 'invoice' ? 'Invoice sent' : 'Receipt sent')
       } finally { setSubmitting(false) }
     } else if (doc === 'invoice' && invoice) {
-      if (!confirm(`Send invoice to ${recipientEmails.join(', ') || to || 'the client'}?`)) return
+      if (!(await askConfirm(`Send invoice to ${recipientEmails.join(', ') || to || 'the client'}?`))) return
       setSubmitting(true)
       try {
         const result = await sendInvoiceEmail(invoice.id, caseData.id)
-        if (result.error) { alert(`Error: ${result.error}`); return }
-        alert(`Invoice sent to ${result.sentTo?.join(', ')}`)
+        if (result.error) { flashError(`Error: ${result.error}`); return }
+        flashSuccess(`Invoice sent to ${result.sentTo?.join(', ')}`)
       } finally { setSubmitting(false) }
     } else {
       const subject = `${doc === 'invoice' ? 'Invoice' : 'Receipt'} — ${invoiceName || displayName}`
@@ -222,7 +233,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
         null,
         { amount: parseFloat(discountAmount) || 0, notes: discountNotes }
       )
-      if (result.error) { alert(result.error); return }
+      if (result.error) { flashError(result.error); return }
       await reload()
     } finally { setSubmitting(false) }
   }
@@ -247,10 +258,10 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
           null,
           { amount: parseFloat(discountAmount) || 0, notes: discountNotes }
         )
-        if (result.error) { alert(result.error); return }
+        if (result.error) { flashError(result.error); return }
         inv = result.invoice
       }
-      if (!inv) { alert('Failed to generate invoice'); return }
+      if (!inv) { flashError('Failed to generate invoice'); return }
 
       if (paymentType === 'online') {
         const stripeResult = await createStripeInvoice(inv.id, {
@@ -259,19 +270,19 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
           dueDate: installment.due_date || undefined,
           email: recipientEmails[0] || sendEmail || undefined,
         })
-        if (stripeResult.error) { alert(`Stripe error: ${stripeResult.error}`); return }
+        if (stripeResult.error) { flashError(`Stripe error: ${stripeResult.error}`); return }
         const fin = await finalizeStripeInvoice(inv.id)
-        if (fin.error) { alert(`Stripe error: ${fin.error}`); return }
+        if (fin.error) { flashError(`Stripe error: ${fin.error}`); return }
         const emailResult = await sendInvoiceEmail(inv.id, caseData.id)
-        if (emailResult.error) { alert(`Error: ${emailResult.error}`); return }
+        if (emailResult.error) { flashError(`Error: ${emailResult.error}`); return }
       } else {
         const sendResult = await sendInvoiceEmail(inv.id, caseData.id)
-        if (sendResult.error) { alert(`Error: ${sendResult.error}`); return }
+        if (sendResult.error) { flashError(`Error: ${sendResult.error}`); return }
       }
       setSendModalOpen(false)
       await reload()
     } catch (err: any) {
-      alert(err.message || 'Failed to send invoice')
+      flashError(err.message || 'Failed to send invoice')
     } finally {
       setSubmitting(false)
     }
@@ -282,7 +293,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     setSubmitting(true)
     try {
       const result = await duplicateInvoice(invoice.id, caseData.id)
-      if (result.error) { alert(result.error); return }
+      if (result.error) { flashError(result.error); return }
       await reload()
     } finally { setSubmitting(false) }
   }
@@ -302,7 +313,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
         billTo,
         convertInstallmentId: installment.id,
       })
-      if (result.error) { alert(result.error); return }
+      if (result.error) { flashError(result.error); return }
       setMrcModalOpen(false)
       window.dispatchEvent(new CustomEvent('nexus:case-data-changed', { detail: { caseId: caseData.id } }))
       if (paneBack) paneBack()
@@ -318,11 +329,11 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     try {
       if (invoice?.stripe_invoice_id && invoice.status === 'sent') {
         const result = await markStripeInvoicePaid(invoice.id, paidAt)
-        if (result.error) { alert(`Error: ${result.error}`); return }
+        if (result.error) { flashError(`Error: ${result.error}`); return }
       } else {
         const method = paymentType === 'manual' ? 'cash' : paymentType === 'bank_transfer' ? 'bank_transfer' : 'other'
         const result = await recordManualPayment(caseData.id, installment.id, invoiceName.trim() || displayName, installment.amount, method, paidAt)
-        if (result.error) { alert(result.error); return }
+        if (result.error) { flashError(result.error); return }
       }
       setPaidModalOpen(false)
       await reload()
@@ -331,10 +342,10 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
 
   const handleVoidInvoice = async () => {
     if (!invoice) return
-    if (!confirm('Cancel this invoice? This will void it in Stripe and it cannot be undone.')) return
+    if (!(await askConfirm('Cancel this invoice? This will void it in Stripe and it cannot be undone.', true))) return
     setSubmitting(true)
     const result = await voidStripeInvoice(invoice.id)
-    if (result.error) alert(`Error: ${result.error}`)
+    if (result.error) flashError(`Error: ${result.error}`)
     setSubmitting(false)
     await reload()
   }
@@ -343,7 +354,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     if (!invoice) return
     setSubmitting(true)
     const result = await syncInvoiceStatus(invoice.id)
-    if (result.error) alert(`Error: ${result.error}`)
+    if (result.error) flashError(`Error: ${result.error}`)
     setSubmitting(false)
     await reload()
   }
@@ -353,20 +364,20 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     setSubmitting(true)
     try {
       const result = await recordRefund(caseData.id, installment.id, parseFloat(refundAmount), refundReason || undefined)
-      if (result.error) { alert(result.error); return }
+      if (result.error) { flashError(result.error); return }
       setRefundOpen(false)
       await reload()
-    } catch { alert('Failed to record refund') }
+    } catch { flashError('Failed to record refund') }
     finally { setSubmitting(false) }
   }
 
   const handleDelete = async () => {
     if (!installment || !caseData) return
-    if (!confirm('Delete this installment?')) return
+    if (!(await askConfirm('Delete this installment? This cannot be undone.', true))) return
     setSubmitting(true)
     const result = await deleteInstallment(installment.id, caseData.id)
     setSubmitting(false)
-    if (result?.error) { alert(result.error); return }
+    if (result?.error) { flashError(result.error); return }
     window.dispatchEvent(new CustomEvent('nexus:case-data-changed', { detail: { caseId: caseData.id } }))
     if (paneBack) paneBack()
     else router.push(`/cases/${urlId}/billing`)
@@ -428,9 +439,9 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
           </div>
         ) : (
           <>
-            {/* Details */}
-            <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-5 space-y-3">
-              <h3 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Details</h3>
+            <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-5 space-y-5">
+              <div className="space-y-3">
+              <h3 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Installment</h3>
               {!isBalance && (
                 <div>
                   <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Title</label>
@@ -456,10 +467,10 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                   <Button size="md" onClick={handleSaveDetails} disabled={submitting} className="rounded-xl">{submitting ? 'Saving...' : 'Save'}</Button>
                 </div>
               )}
-            </div>
+              </div>
 
-            {/* Invoice & payment */}
-            <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-5 space-y-4">
+              <div className="border-t border-[hsl(var(--color-border))]" />
+
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Invoice & payment</h3>
                 {invoice?.invoice_number && invoice.status !== 'cancelled' && (
@@ -774,6 +785,36 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
           </div>
         </div>
       </Modal>
+
+      {/* Themed confirm */}
+      <Modal isOpen={!!confirmState} onClose={() => { confirmState?.resolve(false); setConfirmState(null) }} title="Confirm" maxWidth="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-[hsl(var(--color-text-primary))]">{confirmState?.text}</p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => { confirmState?.resolve(false); setConfirmState(null) }}>Cancel</Button>
+            <Button
+              className={confirmState?.danger ? 'bg-red-600 hover:bg-red-700 text-white' : ''}
+              onClick={() => { confirmState?.resolve(true); setConfirmState(null) }}
+            >
+              Confirm
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Flash toast */}
+      {flash && (
+        <button
+          onClick={() => setFlash(null)}
+          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2.5 rounded-xl border text-sm font-medium shadow-xl backdrop-blur-md ${
+            flash.kind === 'error'
+              ? 'bg-red-500/20 border-red-500/40 text-red-300'
+              : 'bg-green-500/20 border-green-500/40 text-green-300'
+          }`}
+        >
+          {flash.text}
+        </button>
+      )}
 
       {/* Make recurring (MRC) */}
       <Modal isOpen={mrcModalOpen} onClose={() => setMrcModalOpen(false)} title="Monthly recurring charge">

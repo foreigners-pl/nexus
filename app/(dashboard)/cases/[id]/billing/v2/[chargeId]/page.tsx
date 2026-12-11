@@ -37,6 +37,17 @@ export default function ChargePage({ params }: ChargePageProps) {
   const [payments, setPayments] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [flash, setFlash] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
+  const [confirmState, setConfirmState] = useState<{ text: string; danger?: boolean; resolve: (v: boolean) => void } | null>(null)
+  const askConfirm = (text: string, danger = false) =>
+    new Promise<boolean>(resolve => setConfirmState({ text, danger, resolve }))
+  const flashError = (text: string) => setFlash({ kind: 'error', text })
+  const flashSuccess = (text: string) => setFlash({ kind: 'success', text })
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 5000)
+    return () => clearTimeout(t)
+  }, [flash])
   const isMounted = useRef(true)
   const supabase = createClient()
 
@@ -192,22 +203,22 @@ export default function ChargePage({ params }: ChargePageProps) {
     if (!charge || !caseData) return
     const to = invoice?.sent_to_email || sendEmail || client?.contact_email || ''
     if (invoice?.stripe_invoice_id) {
-      if (!confirm(`Send ${doc} to ${to || 'the customer'}?`)) return
+      if (!(await askConfirm(`Send ${doc} to ${to || 'the customer'}?`))) return
       setSubmitting(true)
       try {
         const result = doc === 'invoice'
           ? await sendInvoiceEmail(invoice.id, caseData.id)
           : await sendInvoiceReceipt(invoice.id)
-        if (result.error) { alert(`Error: ${result.error}`); return }
-        alert(doc === 'invoice' ? 'Invoice sent' : 'Receipt sent')
+        if (result.error) { flashError(`Error: ${result.error}`); return }
+        flashSuccess(doc === 'invoice' ? 'Invoice sent' : 'Receipt sent')
       } finally { setSubmitting(false) }
     } else if (doc === 'invoice' && invoice) {
-      if (!confirm(`Send invoice to ${recipientEmails.join(', ') || to || 'the client'}?`)) return
+      if (!(await askConfirm(`Send invoice to ${recipientEmails.join(', ') || to || 'the client'}?`))) return
       setSubmitting(true)
       try {
         const result = await sendInvoiceEmail(invoice.id, caseData.id)
-        if (result.error) { alert(`Error: ${result.error}`); return }
-        alert(`Invoice sent to ${result.sentTo?.join(', ')}`)
+        if (result.error) { flashError(`Error: ${result.error}`); return }
+        flashSuccess(`Invoice sent to ${result.sentTo?.join(', ')}`)
       } finally { setSubmitting(false) }
     } else {
       const subject = `${doc === 'invoice' ? 'Invoice' : 'Receipt'} — ${invoiceName || displayName}`
@@ -275,11 +286,11 @@ export default function ChargePage({ params }: ChargePageProps) {
           null,
           { amount: parseFloat(discountAmount) || 0, notes: discountNotes }
         )
-        if (result.error) { alert(result.error); return }
+        if (result.error) { flashError(result.error); return }
         inv = result.invoice
         if (inv) await linkInvoiceCharges(inv.id, [charge.id, ...linkedCharges.map((c: any) => c.id)])
       }
-      if (!inv) { alert('Failed to generate invoice'); return }
+      if (!inv) { flashError('Failed to generate invoice'); return }
 
       if (paymentType === 'online') {
         const stripeResult = await createStripeInvoice(inv.id, {
@@ -288,19 +299,19 @@ export default function ChargePage({ params }: ChargePageProps) {
           dueDate: charge.due_date || undefined,
           email: recipientEmails[0] || sendEmail || undefined,
         })
-        if (stripeResult.error) { alert(`Stripe error: ${stripeResult.error}`); return }
+        if (stripeResult.error) { flashError(`Stripe error: ${stripeResult.error}`); return }
         const fin = await finalizeStripeInvoice(inv.id)
-        if (fin.error) { alert(`Stripe error: ${fin.error}`); return }
+        if (fin.error) { flashError(`Stripe error: ${fin.error}`); return }
         const emailResult = await sendInvoiceEmail(inv.id, caseData.id)
-        if (emailResult.error) { alert(`Error: ${emailResult.error}`); return }
+        if (emailResult.error) { flashError(`Error: ${emailResult.error}`); return }
       } else {
         const sendResult = await sendInvoiceEmail(inv.id, caseData.id)
-        if (sendResult.error) { alert(`Error: ${sendResult.error}`); return }
+        if (sendResult.error) { flashError(`Error: ${sendResult.error}`); return }
       }
       setSendModalOpen(false)
       await reload()
     } catch (err: any) {
-      alert(err.message || 'Failed to send invoice')
+      flashError(err.message || 'Failed to send invoice')
     } finally {
       setSubmitting(false)
     }
@@ -356,7 +367,7 @@ export default function ChargePage({ params }: ChargePageProps) {
 
   const handleVoidInvoice = async () => {
     if (!invoice) return
-    if (!confirm('Cancel this invoice? This will void it in Stripe and it cannot be undone.')) return
+    if (!(await askConfirm('Cancel this invoice? This will void it in Stripe and it cannot be undone.', true))) return
     setSubmitting(true)
     await guard(async () => {
       const result = await voidStripeInvoice(invoice.id)
@@ -407,7 +418,7 @@ export default function ChargePage({ params }: ChargePageProps) {
 
   const handleDelete = async () => {
     if (!charge || !caseData) return
-    if (!confirm('Delete this charge?')) return
+    if (!(await askConfirm('Delete this charge? This cannot be undone.', true))) return
     setSubmitting(true)
     await guard(async () => {
       const result = await deleteCharge(charge.id, caseData.id)
@@ -820,6 +831,36 @@ export default function ChargePage({ params }: ChargePageProps) {
           onDelete={handleDelete}
           disabled={submitting}
         />
+      )}
+
+      {/* Themed confirm */}
+      <Modal isOpen={!!confirmState} onClose={() => { confirmState?.resolve(false); setConfirmState(null) }} title="Confirm" maxWidth="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-[hsl(var(--color-text-primary))]">{confirmState?.text}</p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => { confirmState?.resolve(false); setConfirmState(null) }}>Cancel</Button>
+            <Button
+              className={confirmState?.danger ? 'bg-red-600 hover:bg-red-700 text-white' : ''}
+              onClick={() => { confirmState?.resolve(true); setConfirmState(null) }}
+            >
+              Confirm
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Flash toast */}
+      {flash && (
+        <button
+          onClick={() => setFlash(null)}
+          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2.5 rounded-xl border text-sm font-medium shadow-xl backdrop-blur-md ${
+            flash.kind === 'error'
+              ? 'bg-red-500/20 border-red-500/40 text-red-300'
+              : 'bg-green-500/20 border-green-500/40 text-green-300'
+          }`}
+        >
+          {flash.text}
+        </button>
       )}
 
       {/* Send Invoice confirmation */}
