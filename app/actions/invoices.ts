@@ -284,7 +284,7 @@ async function _sendInvoiceEmail(
         dueDateIso: invoice.due_date || installment?.due_date || null,
         dueDateFmt: fmt(invoice.due_date || installment?.due_date),
         paymentLink: invoice.payment_link || null,
-        bank: invoice.payment_method === 'cash' ? null : { bankName: company?.bank_name, bankAccount: company?.bank_account },
+        bank: invoice.payment_method === 'cash' ? null : { bankName: company?.bank_name, bankAccount: company?.bank_account, swift: company?.swift, accountHolder: company?.account_holder },
         companyName: company?.company_name || 'Foreigners.pl',
         firstSend: !invoice.sent_at,
       }),
