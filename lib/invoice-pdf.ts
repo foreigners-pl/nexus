@@ -163,7 +163,13 @@ export function buildInvoicePdf(input: InvoicePdfInput): ArrayBuffer {
     if (input.discountNotes) amountRow('Discount Notes', input.discountNotes)
   }
   amountRow(isReceipt ? 'Amount Received' : 'Amount Due', pln(input.amount), true, true)
-  y += 4
+  // what the charge is for — clients miss the header title more often than not
+  doc.setFontSize(9)
+  doc.setFont('helvetica', 'normal')
+  muted()
+  const itemLines = doc.splitTextToSize(input.itemName, PAGE_W - MARGIN * 2)
+  doc.text(itemLines, MARGIN, y - 2)
+  y += itemLines.length * 4.5 + 4
 
   // ---- Payment details box
   const payLines: [string, string][] = []
@@ -175,14 +181,14 @@ export function buildInvoicePdf(input: InvoicePdfInput): ArrayBuffer {
     payLines.push(['ACCOUNT HOLDER', c.accountHolder || c.name || ''])
     payLines.push(['IBAN', c.bankAccount!])
     if (c.swift) payLines.push(['SWIFT/BIC', c.swift])
-    payLines.push(['REFERENCE', input.docNumber])
+    payLines.push(['TRANSFER TITLE', input.docNumber])
   } else if (method === 'online' && input.paymentLink) {
     payLines.push(['PAY ONLINE', input.paymentLink])
   } else if (method === 'cash') {
     payLines.push(['NOTE', 'Please pay in cash at our office.'])
   } else {
     payLines.push(['NOTE', 'Please contact us for payment instructions.'])
-    payLines.push(['REFERENCE', input.docNumber])
+    payLines.push(['TRANSFER TITLE', input.docNumber])
   }
 
   const boxH = payLines.length * 6 + 12

@@ -145,7 +145,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
     const nonRefund = (allInstRes.data || []).filter((i: any) => (i.amount || 0) >= 0 && !i.is_balance)
     const idx = nonRefund.findIndex((i: any) => i.id === installmentId) + 1
     const generated = inst?.name || (inst?.is_balance ? 'Final payment' : inst?.is_down_payment ? 'Down Payment' : `Installment ${idx}`)
-    setInvoiceName(`${serviceNames} - ${generated}`)
+    setInvoiceName(generated)
     setLoading(false)
   }
 

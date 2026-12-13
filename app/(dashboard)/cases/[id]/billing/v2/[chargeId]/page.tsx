@@ -175,7 +175,7 @@ export default function ChargePage({ params }: ChargePageProps) {
     const serviceNames = (servicesRes.data || []).map((s: any) => s.services?.name).filter(Boolean).join(', ') || 'Services'
     const idx = allCharges.filter((x: any) => x.kind === 'installment').findIndex((x: any) => x.id === chargeId) + 1
     const generated = c?.name || (c?.kind === 'balance' ? 'Remainder' : c?.kind === 'down_payment' ? 'Down payment' : c?.kind === 'recurring' ? 'Monthly charge' : c?.kind === 'one_off' ? 'One-off' : `Installment ${idx}`)
-    setInvoiceName(`${serviceNames} - ${generated}`)
+    setInvoiceName(generated)
     setLoading(false)
   }
 
