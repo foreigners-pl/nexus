@@ -310,6 +310,7 @@ async function _sendInvoiceEmail(
       to: recipients,
       ...buildInvoiceEmail({
         docNumber,
+        itemName: invoice.invoice_name || installment?.name || null,
         clientName: billTo.name,
         amount: invoice.amount || 0,
         currency: (invoice.currency || 'PLN'),

@@ -4,6 +4,7 @@
 
 export interface InvoiceEmailData {
   docNumber: string
+  itemName?: string | null
   clientName?: string | null
   amount: number
   currency: string
@@ -55,7 +56,7 @@ export function buildInvoiceEmail(d: InvoiceEmailData): { subject: string; html:
   const detailsRows = d.paymentLink
     ? hrow('Invoice number', d.docNumber) + hrow('Amount due', amount) + hrow('Due date', d.dueDateFmt)
     : hrow('Amount', amount)
-      + hrow('Transfer title', d.docNumber)
+      + hrow('Transfer title', d.itemName || d.docNumber)
       + (d.bank?.accountHolder || d.companyName ? hrow('Recipient', d.bank?.accountHolder || d.companyName) : '')
       + (d.bank?.bankName ? hrow('Bank', d.bank.bankName) : '')
       + (d.bank?.bankAccount ? hrow('Account number', d.bank.bankAccount, true) : '')

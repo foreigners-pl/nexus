@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import {
   startBankAuth, createBankSession, fetchTransactions, type EbTransaction,
 } from '@/lib/banking'
-import { extractInvoiceRefs, nameScore, invoiceGross, centsEq } from '@/lib/banking-match'
+import { extractInvoiceRefs, nameScore, invoiceGross, centsEq, normalize as normalizeStr } from '@/lib/banking-match'
 
 async function requireAdmin() {
   const access = await getAccess()
@@ -221,7 +221,7 @@ async function runMatcher(supabase: ReturnType<typeof createAdminClient>): Promi
   // open invoices once — candidates for everything
   const { data: openInvoices } = await supabase
     .from('invoices')
-    .select('id, invoice_number, invoice_name, amount, discount_amount, status, installment_id, case_id, bill_to')
+    .select('id, invoice_number, invoice_name, amount, discount_amount, status, installment_id, case_id, bill_to, due_date, issued_at, created_at')
     .in('status', ['issued', 'sent', 'overdue'])
 
   let autoCount = 0
@@ -232,22 +232,39 @@ async function runMatcher(supabase: ReturnType<typeof createAdminClient>): Promi
     let matched: any = null
     let how = ''
 
-    // 1. invoice number in the transfer title — certain
+    // Transfer-date validity: the payment cannot predate the invoice.
+    // On/before the due date means on time, after means late — both match.
+    const dayMs = 86400000
+    const booking = new Date(txn.booking_date).getTime()
+    const dateValid = (inv: any) => {
+      const issued = new Date(inv.issued_at || inv.created_at).getTime()
+      return booking >= issued - dayMs // 1-day slack for timezone edges
+    }
+    const validInvoices = (openInvoices || []).filter(dateValid)
+
+    // 0. legacy: invoice number in the transfer title — certain (old invoices
+    //    still tell clients to use it)
     for (const ref of refs) {
-      const inv = (openInvoices || []).find(i => i.invoice_number && i.invoice_number.replace(/\s/g, '') === ref.replace(/\s/g, ''))
+      const inv = validInvoices.find(i => i.invoice_number && i.invoice_number.replace(/\s/g, '') === ref.replace(/\s/g, ''))
       if (inv) { matched = inv; how = `invoice number ${ref}`; break }
     }
 
-    // 2. exact amount + debtor name fuzzy-matching the bill-to name
+    // 1. the user's model: sender name matches the client + transfer date in
+    //    window + exact amount. Installment name in the title breaks ties.
     if (!matched && txn.debtor_name) {
-      const amountCands = (openInvoices || []).filter(i => centsEq(invoiceGross(i), Number(txn.amount)))
-      const scored = amountCands
+      const named = validInvoices
         .map(i => ({ inv: i, score: nameScore(txn.debtor_name!, (i.bill_to as any)?.name || '') }))
         .filter(x => x.score >= 0.5)
-        .sort((a, b) => b.score - a.score)
-      if (scored.length === 1 || (scored.length > 1 && scored[0].score > scored[1].score)) {
-        matched = scored[0].inv
-        how = `amount + name match (${txn.debtor_name})`
+      const exact = named.filter(x => centsEq(invoiceGross(x.inv), Number(txn.amount)))
+      if (exact.length === 1) {
+        matched = exact[0].inv
+        how = `sender name + amount + date (${txn.debtor_name})`
+      } else if (exact.length > 1) {
+        const byTitle = exact.filter(x => x.inv.invoice_name && normalizeStr(remittance).includes(normalizeStr(x.inv.invoice_name)))
+        if (byTitle.length === 1) {
+          matched = byTitle[0].inv
+          how = `sender name + amount + installment title (${txn.debtor_name})`
+        }
       }
     }
 
@@ -268,12 +285,21 @@ async function runMatcher(supabase: ReturnType<typeof createAdminClient>): Promi
       }
     }
 
-    // no auto-match — annotate for the review queue when there's a plausible candidate
+    // no auto-match — annotate the review queue with why it nearly matched
     const amountOnly = (openInvoices || []).filter(i => centsEq(invoiceGross(i), Number(txn.amount)))
-    if (amountOnly.length > 0) {
-      await supabase.from('bank_transactions').update({
-        match_detail: `Possible: ${amountOnly.map(i => i.invoice_number || i.invoice_name).slice(0, 3).join(', ')}`,
-      }).eq('id', txn.id)
+    let note = ''
+    if (txn.debtor_name) {
+      const nameHit = (openInvoices || []).filter(i => nameScore(txn.debtor_name!, (i.bill_to as any)?.name || '') >= 0.5)
+      const wrongAmount = nameHit.filter(i => !centsEq(invoiceGross(i), Number(txn.amount)))
+      if (wrongAmount.length > 0) {
+        note = `Sender matches ${(wrongAmount[0].bill_to as any)?.name || 'client'} but amount differs (invoice ${invoiceGross(wrongAmount[0]).toFixed(2)})`
+      }
+    }
+    if (!note && amountOnly.length > 0) {
+      note = `Possible: ${amountOnly.map(i => i.invoice_number || i.invoice_name).slice(0, 3).join(', ')}`
+    }
+    if (note) {
+      await supabase.from('bank_transactions').update({ match_detail: note }).eq('id', txn.id)
     }
   }
 

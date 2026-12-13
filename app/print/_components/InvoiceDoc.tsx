@@ -87,31 +87,35 @@ export function InvoiceDoc(props: InvoiceDocProps) {
           {billTo.phone && <div className="muted">{billTo.phone}</div>}
         </div>
 
-        {/* Amounts */}
-        <div className="amounts">
+        {/* Line items — stripe-style */}
+        <table className="items">
+          <thead>
+            <tr>
+              <th style={{ textAlign: 'left' }}>Description</th>
+              <th style={{ textAlign: 'right' }}>Qty</th>
+              <th style={{ textAlign: 'right' }}>Unit price</th>
+              <th style={{ textAlign: 'right' }}>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>{props.itemName}</td>
+              <td style={{ textAlign: 'right' }}>1</td>
+              <td style={{ textAlign: 'right' }}>{pln(original)}</td>
+              <td style={{ textAlign: 'right' }}>{pln(original)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div className="totals">
+          <div className="totalRow"><span className="muted">Subtotal</span><span>{pln(original)}</span></div>
           {discount > 0 && (
-            <>
-              <div className="amountRow">
-                <span className="muted">Original Amount</span>
-                <span>{pln(original)}</span>
-              </div>
-              <div className="amountRow">
-                <span className="muted">Discount</span>
-                <span>-{pln(discount)}</span>
-              </div>
-              {props.discountNotes && (
-                <div className="amountRow">
-                  <span className="muted">Discount Notes</span>
-                  <span className="muted">{props.discountNotes}</span>
-                </div>
-              )}
-            </>
+            <div className="totalRow">
+              <span className="muted">Discount{props.discountNotes ? ` — ${props.discountNotes}` : ''}</span>
+              <span>-{pln(discount)}</span>
+            </div>
           )}
-          <div className="amountRow total">
-            <span className="bold">{isReceipt ? 'Amount Received' : 'Amount Due'}</span>
-            <span className="bold">{pln(props.amount)}</span>
-          </div>
-          <div className="muted small" style={{ marginTop: 2 }}>{props.itemName}</div>
+          {discount > 0 && <div className="totalRow"><span className="muted">Total</span><span>{pln(props.amount)}</span></div>}
+          <div className="totalRow grand"><span className="bold">{isReceipt ? 'Amount received' : 'Amount due'}</span><span className="bold">{pln(props.amount)}</span></div>
         </div>
 
         {/* Payment */}
@@ -127,11 +131,11 @@ export function InvoiceDoc(props: InvoiceDocProps) {
             <div className="label">Payment details</div>
             {showBank && (
               <div className="payGrid">
+                <span className="muted">Transfer title</span><span className="bold">{props.itemName}</span>
                 {company?.bank_name && (<><span className="muted">Bank</span><span className="bold">{company.bank_name}</span></>)}
                 <span className="muted">Account Holder</span><span className="bold">{company?.account_holder || company?.company_name}</span>
                 <span className="muted">IBAN</span><span className="bold mono">{company.bank_account}</span>
                 {company?.swift && (<><span className="muted">SWIFT/BIC</span><span className="bold">{company.swift}</span></>)}
-                <span className="muted">Transfer title</span><span className="bold">{props.docNumber}</span>
               </div>
             )}
             {!showBank && method === 'online' && props.paymentLink && (
@@ -177,6 +181,12 @@ export function InvoiceDoc(props: InvoiceDocProps) {
         .billTo { margin-bottom: 28px; }
         .billTo .bold { font-size: 15px; }
         .amounts { margin-bottom: 28px; }
+        .items { width: 100%; border-collapse: collapse; margin-bottom: 4px; font-size: 14px; }
+        .items th { font-family: -apple-system, Segoe UI, Roboto, sans-serif; font-size: 11px; font-weight: 500; color: #6b7280; padding: 0 0 6px; border-bottom: 1.5px solid #111827; }
+        .items td { padding: 10px 0; border-bottom: 1px solid #e5e7eb; }
+        .totals { width: 260px; margin-left: auto; margin-bottom: 28px; font-size: 13px; }
+        .totalRow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eef1f4; }
+        .totalRow.grand { font-size: 15px; border-bottom: none; padding-top: 8px; }
         .amountRow { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px dashed #e5e7eb; font-size: 14px; }
         .amountRow.total { border-bottom: 2px solid #111827; font-size: 17px; }
         .payBox, .paidBox { border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px 20px; font-size: 14px; }
