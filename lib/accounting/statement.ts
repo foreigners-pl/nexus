@@ -21,6 +21,7 @@ export interface SaleRow {
   note: string        // transfer title, for review
   include: boolean
   missingInvoice?: boolean // no matching invoice in Nexus (bank transfers only)
+  installmentName?: string // matched Nexus invoice/installment, shown in brackets
 }
 
 const parseAmount = (s: string) => parseFloat(s.replace(/\./g, '').replace(',', '.'))

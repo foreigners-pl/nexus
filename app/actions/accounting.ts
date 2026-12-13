@@ -6,6 +6,7 @@ import {
   downloadFile, uploadFile, updateFileContent, getFileMeta, type DriveFile,
 } from '@/lib/drive'
 import { parseStatementText, type SaleRow } from '@/lib/accounting/statement'
+import { nameScore } from '@/lib/banking-match'
 import { createClient } from '@/lib/supabase/server'
 import { generateRegister } from '@/lib/accounting/register'
 
@@ -133,20 +134,39 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
     const supabase = await createClient()
     const { data: invs } = await supabase
       .from('invoices')
-      .select('id, amount, discount_amount, status')
+      .select('id, invoice_name, amount, discount_amount, status, bill_to')
       .neq('status', 'cancelled')
-    const pool = new Map<number, number>()
+    // same-gross invoices form a pool; within a pool prefer the one whose
+    // bill-to name matches the payer, so the bracket names the right installment
+    const pool = new Map<number, { invName: string | null; payerName: string }[]>()
     for (const inv of invs || []) {
       const cents = Math.round(((inv.amount || 0) - (inv.discount_amount || 0)) * 100)
-      pool.set(cents, (pool.get(cents) || 0) + 1)
+      const arr = pool.get(cents) || []
+      arr.push({ invName: inv.invoice_name || null, payerName: (inv.bill_to as any)?.name || '' })
+      pool.set(cents, arr)
     }
     for (const sale of sales) {
       if (sale.channel !== 'Bank') continue
       const cents = Math.round(sale.gross * 100)
-      const left = pool.get(cents) || 0
-      if (left > 0) {
-        pool.set(cents, left - 1)
+      const arr = pool.get(cents)
+      if (arr && arr.length > 0) {
+        let pickIdx = 0
+        if (sale.payer) {
+          let best = 0
+          arr.forEach((e, i) => {
+            const sc = nameScore(sale.payer, e.payerName)
+            if (sc > best) { best = sc; pickIdx = i }
+          })
+        }
+        const [picked] = arr.splice(pickIdx, 1)
         sale.missingInvoice = false
+        if (picked.invName) {
+          sale.installmentName = picked.invName
+          // "Payer – service" → "Payer (installment) – service"
+          sale.description = sale.description.includes(' – ')
+            ? sale.description.replace(' – ', ` (${picked.invName}) – `)
+            : `${sale.description} (${picked.invName})`
+        }
       } else {
         sale.missingInvoice = true
       }
