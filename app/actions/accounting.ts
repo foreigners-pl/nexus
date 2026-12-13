@@ -175,6 +175,38 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
     // matching is informational — never break the scan over it
   }
 
+  // Stripe payouts: match each payout to online invoices paid a few days
+  // before it landed — the payout is the same money minus Stripe's fee.
+  // Only tag when exactly one candidate fits, ambiguity stays untagged.
+  try {
+    const supabase2 = await createClient()
+    const { data: paidOnline } = await supabase2
+      .from('invoices')
+      .select('invoice_name, amount, discount_amount, paid_at, bill_to')
+      .eq('status', 'paid')
+      .not('paid_at', 'is', null)
+    for (const sale of sales) {
+      if (sale.channel !== 'Stripe' || !paidOnline?.length) continue
+      const saleDate = sale.date.split('.').reverse().join('-') // DD.MM.YYYY → YYYY-MM-DD
+      const saleT = new Date(saleDate).getTime()
+      const cands = paidOnline.filter(inv => {
+        const gross = (inv.amount || 0) - (inv.discount_amount || 0)
+        const paidT = new Date(inv.paid_at).getTime()
+        const daysBefore = (saleT - paidT) / 86400000
+        const feePct = gross > 0 ? (gross - sale.gross) / gross : 1
+        return daysBefore >= 0.5 && daysBefore <= 8 && feePct >= 0 && feePct < 0.05
+      })
+      if (cands.length === 1 && cands[0].invoice_name) {
+        sale.installmentName = cands[0].invoice_name
+        sale.description = sale.description.includes(' – ')
+          ? sale.description.replace(' – ', ` (${cands[0].invoice_name}) – `)
+          : `${sale.description} (${cands[0].invoice_name})`
+      }
+    }
+  } catch {
+    // same rule — informational only
+  }
+
   const templateAvailable = !!(await findTemplate(year, month, docs))
   return { docs, sales, statementFound: !!stmt, templateAvailable, folderName: mf.name }
 }
