@@ -218,17 +218,21 @@ export async function createStripeInvoice(
   }
 
   try {
-    // Calculate due date - use option dueDate, then invoice.due_date, then default 14 days
+    // Absolute due date, not days_until_due: the relative form drifts with
+    // the time-of-day and any gap between creation and finalization (due
+    // 'today' became due tomorrow). Noon UTC keeps the calendar day stable
+    // in every timezone Stripe might render it in.
     const dueDateToUse = options.dueDate || invoice.due_date
-    const daysUntilDue = dueDateToUse 
-      ? Math.max(1, Math.ceil((new Date(dueDateToUse).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-      : 14
+    const base = dueDateToUse ? new Date(dueDateToUse) : null
+    const dueDateTs = base && !isNaN(base.getTime())
+      ? Math.floor(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 12) / 1000)
+      : null
 
     // Create the invoice in Stripe
     const stripeInvoice = await getStripe().invoices.create({
       customer: stripeCustomerId,
       collection_method: 'send_invoice',
-      days_until_due: daysUntilDue,
+      ...(dueDateTs ? { due_date: dueDateTs } : { days_until_due: 14 }),
       description: invoice.invoice_name,
       footer,
       metadata: {
