@@ -24,6 +24,15 @@ export interface SaleRow {
   installmentName?: string // matched Nexus invoice/installment, shown in brackets
 }
 
+export interface ExpenseRow {
+  date: string        // DD.MM.YYYY
+  vendor: string      // counterparty name, best-effort
+  gross: number
+  note: string        // transfer title / details, for review
+  documented?: boolean      // a matching invoice pdf exists in the month folder
+  docName?: string | null   // which doc covers it
+}
+
 const parseAmount = (s: string) => parseFloat(s.replace(/\./g, '').replace(',', '.'))
 
 const TX_START = /^(\d{8})\s+(\d{8})\s+(.+)$/
@@ -120,6 +129,52 @@ export function parseStatementText(rawText: string): SaleRow[] {
       payer,
       note: full.slice(0, 140),
       include: true,
+    })
+  }
+
+  return rows.sort((a, b) => a.date.localeCompare(b.date))
+}
+
+/** Outgoing side of the statement — everything that is NOT an UZNANIE credit
+ *  is money leaving the account: vendor payments, fees, card charges. Same
+ *  transaction skeleton as the credits parser. */
+export function parseStatementExpenses(rawText: string): ExpenseRow[] {
+  const text = rawText.replace(/­/g, '').replace(/ /g, ' ')
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+
+  const rows: ExpenseRow[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(TX_START)
+    if (!m) continue
+    const date = m[1]
+
+    const cont: string[] = []
+    let gross = 0
+    let j = i + 1
+    for (; j < lines.length; j++) {
+      const am = lines[j].match(AMOUNTS_LINE)
+      if (am) { gross = parseAmount(am[1]); break }
+      if (TX_START.test(lines[j]) || /^Saldo końcowe/.test(lines[j])) break
+      cont.push(lines[j])
+    }
+    i = j
+    if (!gross) continue
+
+    const typeLine = m[3]
+    const full = (typeLine + ' ' + cont.join(' ')).replace(/\s+/g, ' ')
+    if (/UZNANIE/i.test(full)) continue // credits are the sales side
+
+    const hasAddr = (l: string) => /\d{2}-?\d{3}\b|\bUL\.?\s|\bAL\.?\s/i.test(l)
+    const vendorLine =
+      cont.find(l => hasAddr(l) && extractPayerName(l).length >= 3) ??
+      cont.find(l => extractPayerName(l).length >= 3)
+    const vendor = vendorLine ? titleCase(extractPayerName(vendorLine)) : typeLine.slice(0, 60)
+
+    rows.push({
+      date: fmtDate(date),
+      vendor,
+      gross,
+      note: full.slice(0, 140),
     })
   }
 

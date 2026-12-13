@@ -5,7 +5,7 @@ import {
   rootFolderId, listFolder, findChildFolder, monthFolderCandidates, monthMatches,
   downloadFile, uploadFile, updateFileContent, getFileMeta, type DriveFile,
 } from '@/lib/drive'
-import { parseStatementText, type SaleRow } from '@/lib/accounting/statement'
+import { parseStatementText, parseStatementExpenses, type SaleRow, type ExpenseRow } from '@/lib/accounting/statement'
 import { nameScore } from '@/lib/banking-match'
 import { createClient } from '@/lib/supabase/server'
 import { generateRegister } from '@/lib/accounting/register'
@@ -90,6 +90,7 @@ function classify(f: DriveFile): MonthDoc['kind'] {
 }
 
 export interface MonthScan {
+  expenses: ExpenseRow[]
   docs: MonthDoc[]
   sales: SaleRow[]
   statementFound: boolean
@@ -118,12 +119,15 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
 
   // parse the bank statement → sale candidates
   let sales: SaleRow[] = []
+  let expenses: ExpenseRow[] = []
   const stmt = docs.find(d => d.kind === 'statement')
   if (stmt) {
     const buf = await downloadFile(stmt.id)
     const { extractText } = await import('unpdf')
     const { text } = await extractText(new Uint8Array(buf))
-    sales = parseStatementText(Array.isArray(text) ? text.join('\n') : text)
+    const flat = Array.isArray(text) ? text.join('\n') : text
+    sales = parseStatementText(flat)
+    expenses = parseStatementExpenses(flat)
   }
 
   // Match bank-transfer credits against invoices in Nexus. An invoice covers
@@ -207,8 +211,39 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
     // same rule — informational only
   }
 
+  // Expenses ↔ vendor invoice PDFs in the month folder. Each doc's text is
+  // mined for money amounts; an expense is documented when some invoice
+  // contains its exact gross. Vendor invoices vary wildly — exact-amount
+  // matching is the only rule that doesn't guess wrong.
+  try {
+    const invoiceDocs = docs.filter(d => d.kind === 'invoice')
+    const docAmounts: { name: string; cents: Set<number> }[] = []
+    for (const d of invoiceDocs) {
+      try {
+        const buf = await downloadFile(d.id)
+        const { extractText } = await import('unpdf')
+        const { text } = await extractText(new Uint8Array(buf))
+        const flatText = (Array.isArray(text) ? text.join(' ') : text).replace(/ /g, ' ')
+        const cents = new Set<number>()
+        for (const m of flatText.matchAll(/(\d[\d .]*[.,]\d{2})/g)) {
+          const v = parseFloat(m[1].replace(/[\s.]/g, '').replace(',', '.'))
+          if (isFinite(v) && v > 0) cents.add(Math.round(v * 100))
+        }
+        docAmounts.push({ name: d.name, cents })
+      } catch { /* unreadable pdf — skip */ }
+    }
+    for (const exp of expenses) {
+      const c = Math.round(exp.gross * 100)
+      const hit = docAmounts.find(d => d.cents.has(c))
+      exp.documented = !!hit
+      exp.docName = hit?.name || null
+    }
+  } catch {
+    // informational only — never break the scan
+  }
+
   const templateAvailable = !!(await findTemplate(year, month, docs))
-  return { docs, sales, statementFound: !!stmt, templateAvailable, folderName: mf.name }
+  return { docs, sales, expenses, statementFound: !!stmt, templateAvailable, folderName: mf.name }
 }
 
 /** Template xlsx to clone — prefer a register already sitting in the target
