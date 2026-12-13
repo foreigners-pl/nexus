@@ -250,7 +250,7 @@ export default function ChargePage({ params }: ChargePageProps) {
       const result = await issueInvoice(
         caseData.id,
         null,
-        invoiceName.trim() || displayName,
+        editName.trim() || displayName,
         charge.amount,
         charge.due_date || null,
         billTo,

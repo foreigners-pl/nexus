@@ -111,6 +111,7 @@ export function InvoiceDoc(props: InvoiceDocProps) {
             <span className="bold">{isReceipt ? 'Amount Received' : 'Amount Due'}</span>
             <span className="bold">{pln(props.amount)}</span>
           </div>
+          <div className="muted small" style={{ marginTop: 2 }}>{props.itemName}</div>
         </div>
 
         {/* Payment */}
@@ -130,7 +131,7 @@ export function InvoiceDoc(props: InvoiceDocProps) {
                 <span className="muted">Account Holder</span><span className="bold">{company?.account_holder || company?.company_name}</span>
                 <span className="muted">IBAN</span><span className="bold mono">{company.bank_account}</span>
                 {company?.swift && (<><span className="muted">SWIFT/BIC</span><span className="bold">{company.swift}</span></>)}
-                <span className="muted">Reference</span><span className="bold">{props.docNumber}</span>
+                <span className="muted">Transfer title</span><span className="bold">{props.docNumber}</span>
               </div>
             )}
             {!showBank && method === 'online' && props.paymentLink && (

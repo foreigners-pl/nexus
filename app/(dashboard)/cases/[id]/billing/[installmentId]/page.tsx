@@ -227,7 +227,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
       const result = await issueInvoice(
         caseData.id,
         installment.id,
-        invoiceName.trim() || displayName,
+        editName.trim() || displayName,
         installment.amount,
         installment.due_date || null,
         billTo,
@@ -238,6 +238,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
         { amount: parseFloat(discountAmount) || 0, notes: discountNotes }
       )
       if (result.error) { flashError(result.error); return }
+      setInvoiceName(editName.trim() || displayName)
       await reload()
     } finally { setSubmitting(false) }
   }
