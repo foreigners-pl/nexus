@@ -645,7 +645,7 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
                         <Button size="md" variant="outline" className="rounded-xl" onClick={() => openDoc('invoice')}>
                           <Download className="w-4 h-4 mr-1.5" /> Download
                         </Button>
-                        <Button size="md" variant="outline" className="rounded-xl" onClick={() => handleSendDoc('invoice')} disabled={submitting}>Resend</Button>
+                        <Button size="md" className="flex-1 rounded-xl" onClick={() => handleSendDoc('invoice')} disabled={submitting}>Send reminder</Button>
                         <Button size="md" variant="ghost" className="rounded-xl text-red-400 hover:bg-red-500/10" onClick={handleVoidInvoice} disabled={submitting}>Cancel</Button>
                       </div>
                     ) : invoice?.status === 'issued' ? (

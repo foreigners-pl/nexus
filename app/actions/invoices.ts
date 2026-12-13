@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { logActivityForUsers } from './dashboard'
 import { buildInvoiceEmail } from '@/lib/invoice-email'
 import { buildInvoicePdf, type InvoiceBillTo } from '@/lib/invoice-pdf'
+import { getStripe, isStripeConfigured } from '@/lib/stripe'
 
 const FROM_ADDRESS = 'Foreigners.pl <noreply@foreigners.pl>'
 
@@ -195,6 +196,10 @@ export async function sendInvoiceEmailWithClient(
   }
 }
 
+function recipients0(invoice: any, extraEmails?: string[]): string[] {
+  return [...new Set([...(invoice.recipient_emails || []), ...(extraEmails || [])].filter(Boolean))]
+}
+
 async function _sendInvoiceEmail(
   supabase: any,
   invoiceId: string,
@@ -207,6 +212,33 @@ async function _sendInvoiceEmail(
     .eq('id', invoiceId)
     .single()
   if (!invoice) return { error: 'Invoice not found' }
+
+  // Online invoices: the INITIAL send goes through Stripe itself — Stripe's
+  // own invoice email carries the hosted payment page and its PDF. Reminders
+  // (sent_at already set) still go through our unified templates.
+  if (!invoice.sent_at && invoice.stripe_invoice_id && isStripeConfigured()) {
+    try {
+      const existing = await getStripe().invoices.retrieve(invoice.stripe_invoice_id)
+      if (existing.status === 'draft') await getStripe().invoices.finalizeInvoice(invoice.stripe_invoice_id)
+      const sentInvoice = await getStripe().invoices.sendInvoice(invoice.stripe_invoice_id)
+      await supabase
+        .from('invoices')
+        .update({
+          status: 'sent',
+          sent_at: new Date().toISOString(),
+          stripe_hosted_invoice_url: sentInvoice.hosted_invoice_url,
+          stripe_invoice_pdf: sentInvoice.invoice_pdf,
+          payment_link: sentInvoice.hosted_invoice_url,
+        })
+        .eq('id', invoiceId)
+      revalidatePath(`/cases/${caseId}`)
+      revalidatePath(`/billing`)
+      return { success: true, sentTo: recipients0(invoice, extraEmails) }
+    } catch (err: any) {
+      console.error('Stripe native send failed:', err)
+      return { error: err?.message || 'Stripe failed to send the invoice' }
+    }
+  }
 
   const recipients = [...new Set([...(invoice.recipient_emails || []), ...(extraEmails || [])].filter(Boolean))]
   if (recipients.length === 0) return { error: 'No recipient email' }

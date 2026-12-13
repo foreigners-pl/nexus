@@ -301,7 +301,9 @@ export async function finalizeStripeInvoice(invoiceId: string): Promise<{ succes
   try {
     let stripeInvoice = await getStripe().invoices.retrieve(invoice.stripe_invoice_id)
     if (stripeInvoice.status === 'draft') {
-      stripeInvoice = await getStripe().invoices.finalizeInvoice(invoice.stripe_invoice_id)
+      // auto_advance off — finalizing must NOT email the client; sending
+      // is an explicit later step (sendInvoice).
+      stripeInvoice = await getStripe().invoices.finalizeInvoice(invoice.stripe_invoice_id, { auto_advance: false })
     }
 
     const { error: updateError } = await supabase

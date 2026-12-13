@@ -745,7 +745,7 @@ export default function ChargePage({ params }: ChargePageProps) {
                     <Button size="md" variant="outline" className="rounded-xl" onClick={() => openDoc('invoice')}>
                       <Download className="w-4 h-4 mr-1.5" /> Download
                     </Button>
-                    <Button size="md" variant="outline" className="rounded-xl" onClick={() => handleSendDoc('invoice')} disabled={submitting}>Resend</Button>
+                    <Button size="md" className="flex-1 rounded-xl" onClick={() => handleSendDoc('invoice')} disabled={submitting}>Send reminder</Button>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
