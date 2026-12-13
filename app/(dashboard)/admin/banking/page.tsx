@@ -24,8 +24,18 @@ export default function BankingPage() {
     const [st, tx] = await Promise.all([getBankingStatus(), listBankTransactions()])
     setStatus(st)
     setTxns(tx)
+    return st
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load().then(st => {
+      // Hobby cron only runs daily — top up by syncing when an admin actually
+      // looks at the page and the data is more than 3h old.
+      const conn = st?.connections?.[0]
+      if (!conn) return
+      const stale = !conn.last_synced_at || Date.now() - new Date(conn.last_synced_at).getTime() > 3 * 3600e3
+      if (stale) sync()
+    })
+  }, [])
 
   const connect = async () => {
     setBusy('connect'); setError(null)
