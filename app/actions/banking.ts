@@ -87,7 +87,7 @@ export async function matchCandidatesFor(amount: number) {
   const supabase = createAdminClient()
   const { data } = await supabase
     .from('invoices')
-    .select('id, invoice_number, invoice_name, amount, discount_amount, status, installment_id, case_id')
+    .select('id, invoice_number, invoice_name, amount, discount_amount, status, installment_id, case_id, bill_to, cases(case_code)')
     .in('status', ['issued', 'sent', 'overdue'])
     .order('created_at', { ascending: false })
     .limit(200)
@@ -227,6 +227,18 @@ async function runMatcher(supabase: ReturnType<typeof createAdminClient>): Promi
   let autoCount = 0
 
   for (const txn of pending) {
+    // Stripe payouts are the settlement of online payments already captured
+    // by the webhook — same money, days later, minus the fee. Never a new
+    // payment: auto-ignore, don't even queue them.
+    const blob = (String(txn.debtor_name || "") + " " + String(txn.remittance || "")).toUpperCase()
+    if (blob.includes("STRIPE")) {
+      await supabase.from("bank_transactions").update({
+        status: "ignored",
+        match_detail: "Stripe payout — already reconciled via webhook",
+      }).eq("id", txn.id)
+      continue
+    }
+
     const remittance = txn.remittance || ''
     const refs = extractInvoiceRefs(remittance)
     let matched: any = null

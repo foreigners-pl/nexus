@@ -165,7 +165,7 @@ export default function BankingPage() {
                       <Select
                         options={candidates.map(c => ({
                           id: c.id,
-                          label: `${c.invoice_number || c.invoice_name || 'invoice'} — ${fmt(c.gross)} zł${c.amountMatches ? '' : ' (amount differs!)'}`,
+                          label: `${(c.bill_to as any)?.name || 'Unknown'} · ${(c.cases as any)?.case_code || c.invoice_number || '?'} · ${c.invoice_name || 'invoice'} — ${fmt(c.gross)} zł${c.amountMatches ? '' : ' (amount differs!)'}`,
                         }))}
                         value=""
                         onChange={v => confirm(t.id, v)}
