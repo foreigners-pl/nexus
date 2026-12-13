@@ -173,6 +173,12 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
   const displayName = installment?.name || (isBalance ? 'Final payment' : installment?.is_down_payment ? 'Down Payment' : `Installment ${installments.filter(i => (i.amount || 0) >= 0 && !i.is_balance).findIndex(i => i.id === installmentId) + 1}`)
 
   const openDoc = (doc: 'invoice' | 'receipt') => {
+    // online invoices: the client receives Stripe's own PDF — preview that,
+    // not the in-house bank-transfer layout
+    if (doc === 'invoice' && invoice?.stripe_invoice_pdf) {
+      window.open(invoice.stripe_invoice_pdf, '_blank')
+      return
+    }
     window.open(`/print/installment/${installmentId}?doc=${doc}`, '_blank')
   }
 

@@ -196,6 +196,11 @@ export default function ChargePage({ params }: ChargePageProps) {
   const canDelete = !!charge && !isBalance && !isPaid && invoice?.status !== 'sent' && invoice?.status !== 'paid'
 
   const openDoc = (doc: 'invoice' | 'receipt') => {
+    // online invoices: preview the actual Stripe PDF the client received
+    if (doc === 'invoice' && invoice?.stripe_invoice_pdf) {
+      window.open(invoice.stripe_invoice_pdf, '_blank')
+      return
+    }
     if (invoice?.id) window.open(`/print/invoice/${invoice.id}?doc=${doc}`, '_blank')
   }
 
