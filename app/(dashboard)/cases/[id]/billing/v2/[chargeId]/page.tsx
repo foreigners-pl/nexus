@@ -462,7 +462,7 @@ export default function ChargePage({ params }: ChargePageProps) {
     if (!Number(charge.amount)) generateBlockers.push('amount')
     if (!charge.due_date) generateBlockers.push('due date')
     if (!(billTo.name || '').trim()) generateBlockers.push('bill-to name')
-    if (!recipientEmails.some(e => e.trim())) generateBlockers.push('recipient email')
+    // recipient email is NOT required — invoices can be downloaded and sent in chat
   }
   const canGenerate = generateBlockers.length === 0
 
