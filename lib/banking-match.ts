@@ -47,9 +47,11 @@ export function nameScore(a: string, b: string): number {
   return hit / Math.max(ta.size, tb.size)
 }
 
-/** Effective gross of an invoice — amount net of discount. */
+/** Effective gross of an invoice — what the client actually pays. The amount
+ *  IS the final due; discount_amount is display documentation reconstructing
+ *  the pre-discount price, not a subtraction. */
 export const invoiceGross = (inv: any) =>
-  Math.round(((Number(inv.amount) || 0) - (Number(inv.discount_amount) || 0)) * 100) / 100
+  Math.round((Number(inv.amount) || 0) * 100) / 100
 
 export function centsEq(a: number, b: number) {
   return Math.round(a * 100) === Math.round(b * 100)

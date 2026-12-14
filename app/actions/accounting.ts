@@ -144,7 +144,7 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
     // bill-to name matches the payer, so the bracket names the right installment
     const pool = new Map<number, { invName: string | null; payerName: string }[]>()
     for (const inv of invs || []) {
-      const cents = Math.round(((inv.amount || 0) - (inv.discount_amount || 0)) * 100)
+      const cents = Math.round((inv.amount || 0) * 100)
       const arr = pool.get(cents) || []
       arr.push({ invName: inv.invoice_name || null, payerName: (inv.bill_to as any)?.name || '' })
       pool.set(cents, arr)
@@ -194,7 +194,7 @@ async function scanMonth(year: number, month: number): Promise<MonthScan> {
       const saleDate = sale.date.split('.').reverse().join('-') // DD.MM.YYYY → YYYY-MM-DD
       const saleT = new Date(saleDate).getTime()
       const cands = paidOnline.filter(inv => {
-        const gross = (inv.amount || 0) - (inv.discount_amount || 0)
+        const gross = inv.amount || 0
         const paidT = new Date(inv.paid_at).getTime()
         const daysBefore = (saleT - paidT) / 86400000
         const feePct = gross > 0 ? (gross - sale.gross) / gross : 1
