@@ -6,6 +6,7 @@ import {
   startBankAuth, createBankSession, fetchTransactions, type EbTransaction,
 } from '@/lib/banking'
 import { extractInvoiceRefs, nameScore, invoiceGross, centsEq, normalize as normalizeStr } from '@/lib/banking-match'
+import { generateMatchSuggestions } from '@/lib/banking-suggestions'
 
 async function requireAdmin() {
   const access = await getAccess()
@@ -151,7 +152,7 @@ export async function ignoreBankTransaction(txnId: string) {
 // Sync — pull transactions for every connected account and run the matcher.
 // Used by the admin "sync now" button and the cron route alike.
 
-export async function syncBankTransactions(): Promise<{ synced: number; autoMatched: number; errors: string[] } | { error: string }> {
+export async function syncBankTransactions(): Promise<{ synced: number; autoMatched: number; suggested?: number; errors: string[] } | { error: string }> {
   const supabase = createAdminClient()
   const { data: connections } = await supabase.from('bank_connections').select('*')
   if (!connections?.length) return { error: 'No bank connected yet' }
@@ -205,7 +206,8 @@ export async function syncBankTransactions(): Promise<{ synced: number; autoMatc
   }
 
   autoMatched = await runMatcher(supabase)
-  return { synced, autoMatched, errors }
+  const suggested = await generateMatchSuggestions(supabase)
+  return { synced, autoMatched, suggested, errors }
 }
 
 /** The matcher — processes unmatched stored transactions. */

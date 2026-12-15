@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { sendPushToUsers } from './push'
 
-export type NotificationKind = 'task' | 'deadline' | 'note' | 'query'
+export type NotificationKind = 'task' | 'deadline' | 'note' | 'query' | 'payment'
 
 interface NotifyInput {
   kind: NotificationKind

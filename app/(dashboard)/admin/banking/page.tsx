@@ -6,6 +6,7 @@ import {
   confirmBankMatch, ignoreBankTransaction, matchCandidatesFor,
   type BankTxnRow,
 } from '@/app/actions/banking'
+import { listPendingSuggestions } from '@/app/actions/banking-review'
 import { Select } from '@/components/ui/Select'
 import { Landmark, Loader2, RefreshCw, Link2, CircleCheck, X } from 'lucide-react'
 
@@ -19,11 +20,13 @@ export default function BankingPage() {
   const [flash, setFlash] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [candidates, setCandidates] = useState<any[]>([])
+  const [pending, setPending] = useState<any[]>([])
 
   const load = async () => {
-    const [st, tx] = await Promise.all([getBankingStatus(), listBankTransactions()])
+    const [st, tx, ps] = await Promise.all([getBankingStatus(), listBankTransactions(), listPendingSuggestions()])
     setStatus(st)
     setTxns(tx)
+    setPending(ps)
     return st
   }
   useEffect(() => {
@@ -49,7 +52,7 @@ export default function BankingPage() {
     const r = await syncNow()
     if ('error' in r && typeof r.error === 'string') setError(r.error)
     else if ('synced' in r) {
-      setFlash(`${r.synced} new transaction${r.synced === 1 ? '' : 's'} · ${r.autoMatched} auto-matched${r.errors.length ? ` · ${r.errors.length} errors` : ''}`)
+      setFlash(`${r.synced} new transaction${r.synced === 1 ? '' : 's'} · ${r.autoMatched} auto-matched${r.suggested ? ` · ${r.suggested} sent for CSR confirmation` : ''}${r.errors.length ? ` · ${r.errors.length} errors` : ''}`)
       if (r.errors.length) setError(r.errors.join('\n'))
     }
     await load()
@@ -131,6 +134,25 @@ export default function BankingPage() {
           </>
         )}
       </div>
+
+      {/* pending CSR confirmations */}
+      {pending.length > 0 && (
+        <>
+          <p className={section}>Awaiting CSR confirmation ({pending.length})</p>
+          <div className="rounded-xl border border-blue-400/30 bg-blue-400/5 divide-y divide-blue-400/20 mb-6">
+            {pending.map((r: any) => (
+              <a key={r.id} href={`/payments/review/${r.id}`} className="px-4 py-3 flex items-center gap-3 hover:bg-blue-400/10 transition-colors">
+                <span className="text-xs text-[hsl(var(--color-text-secondary))] w-20 shrink-0">{r.booking_date}</span>
+                <span className="text-sm font-semibold text-[hsl(var(--color-text-primary))] w-24 shrink-0">{fmt(Number(r.amount))} zł</span>
+                <span className="flex-1 min-w-0 truncate text-sm text-[hsl(var(--color-text-primary))]">{r.debtor_name || 'Unknown'}</span>
+                <span className="text-[11px] text-[hsl(var(--color-text-secondary))] truncate max-w-[35%]">
+                  → {r.case_code}{r.client_name ? ` · ${r.client_name}` : ''}{r.recipient_name ? ` · waiting on ${r.recipient_name}` : ' · no CSR assigned'}
+                </span>
+              </a>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* review queue */}
       {review.length > 0 && (

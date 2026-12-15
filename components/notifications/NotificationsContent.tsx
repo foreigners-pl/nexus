@@ -8,6 +8,7 @@ import {
   CalendarClock,
   StickyNote,
   MessageSquare,
+  Landmark,
   Loader2,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -35,6 +36,7 @@ const KIND_META: Record<AppNotification['kind'], { icon: typeof Bell; cls: strin
   deadline: { icon: CalendarClock, cls: 'bg-orange-500/15 text-orange-400' },
   note: { icon: StickyNote, cls: 'bg-[hsl(var(--color-surface-active))] text-[hsl(var(--color-text-secondary))]' },
   query: { icon: MessageSquare, cls: 'bg-blue-500/15 text-blue-400' },
+  payment: { icon: Landmark, cls: 'bg-green-500/15 text-green-400' },
 }
 
 function timeAgo(iso: string) {

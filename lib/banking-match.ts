@@ -56,3 +56,34 @@ export const invoiceGross = (inv: any) =>
 export function centsEq(a: number, b: number) {
   return Math.round(a * 100) === Math.round(b * 100)
 }
+
+// ---------------------------------------------------------------------------
+// Suggestion engine helpers (transfer → unpaid installment proposals)
+
+/** Address/noise tokens Polish banks append to sender names — useless for
+ *  identity matching and inflate the token sets. */
+const STREET_TOKENS = new Set([
+  'ul', 'ulica', 'al', 'aleja', 'aleje', 'os', 'osiedle', 'pl', 'plac',
+  'mieszkanie', 'lok', 'nr', 'm', 'piatro', 'pietro',
+])
+
+/** Meaningful alphabetic tokens of a name: length ≥ 3, no digits, no street
+ *  noise. Used both to find candidate clients and to score containment. */
+export function significantTokens(s: string): string[] {
+  return normalize(s)
+    .split(' ')
+    .filter(w => w.length >= 3 && !/\d/.test(w) && !STREET_TOKENS.has(w))
+}
+
+/** Asymmetric containment: what fraction of the CLIENT's own name tokens
+ *  appear in the sender's tokens. Robust against banks appending addresses,
+ *  because extra sender tokens don't dilute the score.
+ *  e.g. client "Mehdi EL Ouzren" vs sender "OUZREN EL MEHDI UL. MOZARTA 8/47" → 1.0 */
+export function containmentScore(clientName: string, senderName: string): number {
+  const clientTokens = new Set(significantTokens(clientName))
+  if (!clientTokens.size) return 0
+  const senderTokens = new Set(normalize(senderName).split(' ').filter(w => w.length > 1))
+  let hit = 0
+  for (const t of clientTokens) if (senderTokens.has(t)) hit++
+  return hit / clientTokens.size
+}
