@@ -10,6 +10,7 @@ import {
   updateAction,
   completeAction,
   completeCase,
+  reopenCase,
   type CaseStep,
   type CaseEntry,
   type CaseQuery,
@@ -68,6 +69,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
   const [caseStatus, setCaseStatus] = useState<string | null>(null)
   const [completeArmed, setCompleteArmed] = useState(false)
   const [completing, setCompleting] = useState(false)
+  const [reopening, setReopening] = useState(false)
   const [csrId, setCsrId] = useState<string | null>(null)
   const [legalId, setLegalId] = useState<string | null>(null)
   const [attachmentsByEntry, setAttachmentsByEntry] = useState<Record<string, FeedAttachment[]>>({})
@@ -690,7 +692,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
 
         {/* Step content — sits directly on the page background */}
         <div className="space-y-3">
-          {!isActive && (
+          {!isActive && !(caseStatus || '').toLowerCase().startsWith('complet') && (
             <Button
               onClick={() => handleMove(s.id)}
               disabled={s.step_type === 'presale' && eligibilityItems.length > 0 && (!eligibility.statusCompleted || !eligibility.documentsCompleted)}
@@ -749,7 +751,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
 
           <StepFeed
             stepId={s.id}
-            canPost={isActive}
+            canPost={isActive && !(caseStatus || '').toLowerCase().startsWith('complet')}
             feed={feed}
             queries={queries}
             meId={meId}
@@ -759,7 +761,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
             busy={feedBusy}
             onOpenRequestDialog={(mode, queryId) => setRequestDialog({ mode, stepId: s.id, queryId })}
             onComposeTask={() => setTaskDialog({ mode: 'compose', stepId: s.id })}
-            onTaskTap={(entry) => setTaskDialog({ mode: 'edit', entry })}
+            onTaskTap={(entry) => { if (!(caseStatus || '').toLowerCase().startsWith('complet')) setTaskDialog({ mode: 'edit', entry }) }}
           />
         </div>
       </div>
@@ -775,6 +777,34 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
       onTouchEnd={onTouchEnd}
       onTouchCancel={snapBack}
     >
+      {(caseStatus || '').toLowerCase().startsWith('complet') && (
+        <div className="rounded-xl border border-green-500/30 bg-green-500/10 px-4 py-3 flex items-center gap-3">
+          <Check className="w-4 h-4 text-green-500 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-green-500">Case completed</p>
+            <p className="text-xs text-[hsl(var(--color-text-secondary))]">View only — reopen to continue working on it.</p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={reopening}
+            onClick={async () => {
+              setReopening(true)
+              const r = await reopenCase(caseId)
+              setReopening(false)
+              if (!r.error) {
+                setCaseStatus('In Progress')
+                queryClient.invalidateQueries({ queryKey: queryKeys.workflow(caseId) })
+                queryClient.invalidateQueries({ queryKey: queryKeys.myActions })
+              }
+            }}
+            className="shrink-0"
+          >
+            {reopening ? 'Reopening…' : 'Reopen case'}
+          </Button>
+        </div>
+      )}
+
       {steps.length === 0 ? (
         <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface-secondary))] p-6 text-center">
           <p className="text-sm text-[hsl(var(--color-text-secondary))]">No steps on this case yet</p>

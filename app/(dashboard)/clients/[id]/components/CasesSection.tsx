@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
@@ -122,6 +122,55 @@ export function CasesSection({ clientId, cases, onCaseAdded }: CasesSectionProps
       setError(result?.error || 'Failed to create case')
     }
     setSubmitting(false)
+  }
+
+  const isClosedCase = (c: CaseWithStatus) => (c.status?.name || '').toLowerCase().startsWith('complet')
+  const activeCases = cases.filter(c => !isClosedCase(c))
+  const closedCases = cases.filter(isClosedCase)
+
+  const renderCase = (caseItem: CaseWithStatus) => {
+    const service = caseItem.case_services?.map(cs => cs.services?.name).filter(Boolean).join(', ') || caseItem.custom_service_name
+    const step = caseItem.current_step_id ? stepNames[caseItem.current_step_id] : null
+    const csrName = caseItem.csr?.display_name || caseItem.csr?.email
+    const legalName = caseItem.legal?.display_name || caseItem.legal?.email
+    const href = `/cases/${caseItem.case_code || caseItem.id}`
+    const closed = isClosedCase(caseItem)
+    return (
+      <Link
+        key={caseItem.id}
+        href={href}
+        onClick={(e) => { if (paneNav(href)) e.preventDefault() }}
+        onMouseEnter={() => prefetchCase(caseItem.id)}
+        onTouchStart={() => prefetchCase(caseItem.id)}
+        className={`flex items-center gap-3 rounded-xl border border-[hsl(var(--color-border))] px-4 py-3.5 transition-colors ${closed ? 'bg-[hsl(var(--color-surface-secondary))] opacity-70 hover:opacity-100' : 'bg-[hsl(var(--color-surface))] hover:bg-[hsl(var(--color-surface-hover))]'}`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-sm font-semibold text-[hsl(var(--color-text-primary))] truncate">
+              {service || caseItem.case_code || 'Case'}
+              {service && caseItem.case_code && (
+                <span className="font-normal text-[hsl(var(--color-text-muted))]"> · {caseItem.case_code}</span>
+              )}
+              {closed && (
+                <span className="ml-2 text-[10px] font-medium uppercase tracking-wide text-green-500">closed</span>
+              )}
+            </p>
+            <span className="text-xs text-[hsl(var(--color-text-muted))] shrink-0">
+              {new Date(caseItem.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-1">
+            <p className="text-xs text-[hsl(var(--color-text-secondary))] truncate">
+              {step || 'No step'}
+            </p>
+            <p className="text-xs text-[hsl(var(--color-text-muted))] truncate shrink-0">
+              {csrName || 'No CSR'} · {legalName || 'No LGL'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="w-5 h-5 text-[hsl(var(--color-text-muted))] shrink-0" />
+      </Link>
+    )
   }
 
   return (
@@ -282,46 +331,21 @@ export function CasesSection({ clientId, cases, onCaseAdded }: CasesSectionProps
         <p className="text-[hsl(var(--color-text-secondary))] text-center py-8">No cases yet for this client</p>
       ) : (
         <div className="space-y-2">
-          {cases.map((caseItem) => {
-            const service = caseItem.case_services?.map(cs => cs.services?.name).filter(Boolean).join(', ') || caseItem.custom_service_name
-            const step = caseItem.current_step_id ? stepNames[caseItem.current_step_id] : null
-            const csrName = caseItem.csr?.display_name || caseItem.csr?.email
-            const legalName = caseItem.legal?.display_name || caseItem.legal?.email
-            const href = `/cases/${caseItem.case_code || caseItem.id}`
-            return (
-              <Link
-                key={caseItem.id}
-                href={href}
-                onClick={(e) => { if (paneNav(href)) e.preventDefault() }}
-                onMouseEnter={() => prefetchCase(caseItem.id)}
-                onTouchStart={() => prefetchCase(caseItem.id)}
-                className="flex items-center gap-3 rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] px-4 py-3.5 hover:bg-[hsl(var(--color-surface-hover))] transition-colors"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-sm font-semibold text-[hsl(var(--color-text-primary))] truncate">
-                      {service || caseItem.case_code || 'Case'}
-                      {service && caseItem.case_code && (
-                        <span className="font-normal text-[hsl(var(--color-text-muted))]"> · {caseItem.case_code}</span>
-                      )}
-                    </p>
-                    <span className="text-xs text-[hsl(var(--color-text-muted))] shrink-0">
-                      {new Date(caseItem.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-2 mt-1">
-                    <p className="text-xs text-[hsl(var(--color-text-secondary))] truncate">
-                      {step || 'No step'}
-                    </p>
-                    <p className="text-xs text-[hsl(var(--color-text-muted))] truncate shrink-0">
-                      {csrName || 'No CSR'} · {legalName || 'No LGL'}
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-[hsl(var(--color-text-muted))] shrink-0" />
-              </Link>
-            )
-          })}
+          {activeCases.map(renderCase)}
+          {activeCases.length === 0 && closedCases.length > 0 && (
+            <p className="text-[hsl(var(--color-text-secondary))] text-center py-4 text-sm">No active cases</p>
+          )}
+        </div>
+      )}
+
+      {closedCases.length > 0 && (
+        <div className="mt-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[hsl(var(--color-text-muted))] mb-2">
+            Closed cases ({closedCases.length})
+          </p>
+          <div className="space-y-2">
+            {closedCases.map(renderCase)}
+          </div>
         </div>
       )}
     </div>

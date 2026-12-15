@@ -1510,3 +1510,56 @@ export async function completeCase(caseId: string): Promise<{ success?: boolean;
   revalidatePath('/cases')
   return { success: true }
 }
+
+/** Reopen a completed case — flips the status back to In Progress without
+ *  touching the workflow: the case stays on the Service closure step, which
+ *  is where completion happens from anyway. */
+export async function reopenCase(caseId: string): Promise<{ success?: boolean; error?: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  // Prefer the literal "In Progress" status; fall back to the highest-position
+  // non-completed status if it was renamed.
+  const { data: statuses } = await supabase
+    .from('status')
+    .select('id, name, position')
+    .order('position', { ascending: false })
+  const target =
+    (statuses || []).find((st: any) => (st.name || '').toLowerCase().startsWith('in progress')) ||
+    (statuses || []).filter((st: any) => !(st.name || '').toLowerCase().startsWith('complet'))[0]
+  if (!target) return { error: 'No active status exists to reopen into' }
+
+  const { error } = await supabase
+    .from('cases')
+    .update({ status_id: target.id })
+    .eq('id', caseId)
+  if (error) return { error: error.message }
+
+  const { data: caseData } = await supabase
+    .from('cases')
+    .select('case_code, clients(first_name, last_name)')
+    .eq('id', caseId)
+    .single()
+  const { data: assignees } = await supabase
+    .from('case_assignees')
+    .select('user_id')
+    .eq('case_id', caseId)
+  const client = caseData?.clients as any
+  const clientName = client
+    ? `${client.first_name || ''} ${client.last_name || ''}`.trim() || 'Unknown'
+    : 'Unknown'
+  await logActivityForUsers({
+    userIds: (assignees || []).map(a => a.user_id),
+    actorId: user.id,
+    actionType: 'case_status_changed',
+    entityType: 'case',
+    entityId: caseId,
+    message: `Case ${caseData?.case_code || ''} reopened`,
+    metadata: { case_code: caseData?.case_code, client_name: clientName, new_status: target.name },
+  })
+
+  revalidatePath(`/cases/${caseId}`)
+  revalidatePath('/cases')
+  return { success: true }
+}
