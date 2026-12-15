@@ -66,7 +66,7 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
   const submit = async () => {
     setError(null)
     if (!name.trim()) return setError('Please enter your full name')
-    if (!generated && !signature) return setError('Please add your signature')
+    if (!signature) return setError('Please add your signature')
     if (generated) {
       if (!email.trim()) return setError('Please enter your email')
       if (!birthDate) return setError('Please enter your date of birth')
@@ -125,6 +125,7 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
               ip: data.signed?.ip,
               userAgent: data.signed?.userAgent,
             }}
+            signatureData={data.signed?.signatureData || signature}
           />
         ) : (
           <>
@@ -220,12 +221,13 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
                     <label className={label}>ID / passport no. (optional)</label>
                     <input value={idNumber} onChange={e => setIdNumber(e.target.value)} className={input} />
                   </div>
-                  <div className="md:col-span-2">
-                    <label className={label}>Signature / Podpis *</label>
-                    <SignaturePad onChange={setSignature} />
-                  </div>
                 </>
               )}
+            </div>
+
+            <div>
+              <label className={label}>Signature / Podpis *</label>
+              <SignaturePad onChange={setSignature} />
             </div>
 
             <button

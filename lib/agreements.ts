@@ -248,6 +248,7 @@ export async function signAgreement(
 
   const name = fields.name?.trim()
   if (!name) return { error: 'Name is required' }
+  if (!fields.signatureData?.startsWith('data:image/')) return { error: 'Signature is required' }
 
   const generated = !!agreement.template_html
   if (generated) {
@@ -327,6 +328,7 @@ export async function signAgreement(
         ip: meta.ip || null,
         userAgent: meta.userAgent || null,
         serviceName: agreement.service_name,
+        signatureData: fields.signatureData || null,
       })
       await storeSignedPdf(admin, agreement.id, agreement.case_id, pdfBytes)
     } else if (agreement.custom_document_path) {

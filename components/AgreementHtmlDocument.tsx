@@ -29,11 +29,13 @@ export function AgreementHtmlDocument({
   acceptance,
   showAcceptance = false,
   serviceName,
+  signatureData,
 }: {
   html: string
   acceptance?: AgreementAcceptanceMeta | null
   showAcceptance?: boolean
   serviceName?: string | null
+  signatureData?: string | null
 }) {
   return (
     <div className="agreement-print-page">
@@ -58,6 +60,16 @@ export function AgreementHtmlDocument({
       </div>
 
       <div dangerouslySetInnerHTML={{ __html: html }} />
+
+      {signatureData && (
+        <div className="client-signature-block">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={signatureData} alt="Client signature" />
+          <div className="signature-line" />
+          <div className="signature-caption">Podpis Klienta / Client signature</div>
+          {acceptance?.signerName && <div className="signature-name">{acceptance.signerName}</div>}
+        </div>
+      )}
 
       {showAcceptance && acceptance && (
         <div className="acceptance-record">
@@ -225,6 +237,33 @@ export function AgreementHtmlDocument({
           padding-top: 8px;
           font-size: 9px;
           color: #5f6b7d;
+        }
+        .client-signature-block {
+          width: 235px;
+          margin: 18px 0 4px auto;
+          text-align: center;
+          break-inside: avoid;
+        }
+        .client-signature-block img {
+          display: block;
+          width: 205px;
+          height: 64px;
+          object-fit: contain;
+          margin: 0 auto -5px;
+        }
+        .client-signature-block .signature-line {
+          border-bottom: 1px solid #17233d;
+          margin: 0 8px 5px;
+        }
+        .client-signature-block .signature-caption {
+          color: #5f6b7d;
+          font-size: 8.5px;
+        }
+        .client-signature-block .signature-name {
+          color: #17233d;
+          font-size: 10px;
+          font-weight: 700;
+          margin-top: 3px;
         }
         .acceptance-record {
           break-inside: avoid;

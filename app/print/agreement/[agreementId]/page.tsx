@@ -86,6 +86,7 @@ export default async function PrintAgreement({ params, searchParams }: PrintAgre
           ip: agreement.signer_ip,
           userAgent: agreement.signer_user_agent,
         } : null}
+        signatureData={agreement.signature_data}
       />
       </div>
     </>

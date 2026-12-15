@@ -13,6 +13,7 @@ export interface AgreementPdfMeta {
   ip?: string | null
   userAgent?: string | null
   serviceName?: string | null
+  signatureData?: string | null
 }
 
 const PAGE_W = 595.28
@@ -241,6 +242,53 @@ export async function buildAgreementPdf(renderedHtml: string, meta: AgreementPdf
       if (offset < maxLines) newPage()
     }
   })
+
+  // Client signature at the bottom-right of the contract body.
+  if (meta.signatureData?.startsWith('data:image/')) {
+    try {
+      const pngBytes = new Uint8Array(Buffer.from(meta.signatureData.split(',')[1] || '', 'base64'))
+      const img = await pdfDoc.embedPng(pngBytes)
+      const maxW = 155
+      const maxH = 54
+      const scale = Math.min(maxW / img.width, maxH / img.height)
+      const drawW = img.width * scale
+      const drawH = img.height * scale
+      const needed = drawH + 48
+      if (y < MARGIN_BOTTOM + needed + 150) newPage()
+      y -= 8
+      const x = PAGE_W - MARGIN_X - drawW
+      page.drawImage(img, { x, y: y - drawH, width: drawW, height: drawH })
+      y -= drawH + 7
+      page.drawLine({
+        start: { x: PAGE_W - MARGIN_X - 178, y },
+        end: { x: PAGE_W - MARGIN_X, y },
+        thickness: 0.6,
+        color: navy,
+      })
+      y -= 10
+      const caption = 'Podpis Klienta / Client signature'
+      page.drawText(caption, {
+        x: PAGE_W - MARGIN_X - font.widthOfTextAtSize(caption, 6.4),
+        y,
+        size: 6.4,
+        font,
+        color: gray,
+      })
+      y -= 11
+      if (meta.signerName) {
+        page.drawText(meta.signerName, {
+          x: Math.max(MARGIN_X, PAGE_W - MARGIN_X - font.widthOfTextAtSize(meta.signerName, 7.4)),
+          y,
+          size: 7.4,
+          font,
+          color: black,
+        })
+        y -= 9
+      }
+    } catch {
+      // A malformed client image must not prevent archival PDF generation.
+    }
+  }
 
   // Acceptance certificate — the system record referenced by §7.
   if (meta.signerName || meta.signedAt) {
