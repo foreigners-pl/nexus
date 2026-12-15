@@ -138,6 +138,19 @@ async function syncAgreementBilling(
     )
   }
 
+  // If the billing schedule was manually pre-created with the same number of
+  // rows and none are invoiced yet, treat those rows as the draft schedule and
+  // update them in-place even when the staff changed amounts/dates in the form.
+  const adoptableIds = adoptable.map((i: any) => i.id)
+  const { data: adoptableInvoices } = adoptableIds.length
+    ? await supabase.from('invoices').select('installment_id, status').in('installment_id', adoptableIds)
+    : { data: [] }
+  const invoicedIds = new Set((adoptableInvoices || []).filter((i: any) => i.status !== 'cancelled').map((i: any) => i.installment_id))
+  const positionalPool = (unlinkedData || [])
+    .filter((i: any) => adoptable.some((a: any) => a.id === i.id) && !invoicedIds.has(i.id))
+    .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
+  const usePositionalAdoption = existing.length === 0 && positionalPool.length === input.installments.length
+
   for (let idx = 0; idx < input.installments.length; idx++) {
     const inst = input.installments[idx]
     const row = {
@@ -147,7 +160,7 @@ async function syncAgreementBilling(
       name: `Installment ${idx + 1}`,
       agreement_id: input.agreementId,
     }
-    const target = existing[idx] || findExactUnlinkedMatch(inst)
+    const target = existing[idx] || findExactUnlinkedMatch(inst) || (usePositionalAdoption ? positionalPool[idx] : null)
     if (target) {
       adoptedIds.add(target.id)
       const { error } = await supabase
