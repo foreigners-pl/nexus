@@ -1,9 +1,27 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createAdminClient } from '@/lib/supabase/admin'
 import { PDFDocument, rgb } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { DEJAVU_SANS_BASE64 } from '@/lib/pdf-font'
+import { renderAgreementHtml, type AgreementInstallmentInput } from '@/lib/agreement-template'
+import { buildAgreementPdf } from '@/lib/agreement-pdf'
 
 type AdminClient = ReturnType<typeof createAdminClient>
+
+export interface AgreementClientFields {
+  name: string
+  email?: string
+  pesel?: string
+  idNumber?: string
+  birthDate?: string
+  nationality?: string
+  address?: string
+  purposeOfResidence?: string
+  caseNumber?: string
+  authority?: string
+  selectedPackage?: string
+  signatureData?: string
+}
 
 export async function logAgreementToPresale(supabase: AdminClient | any, caseId: string, body: string) {
   const { data: step } = await supabase
@@ -17,6 +35,32 @@ export async function logAgreementToPresale(supabase: AdminClient | any, caseId:
     step_id: step?.id ?? null,
     kind: 'note',
     body,
+  })
+}
+
+function parseInstallments(value: unknown): AgreementInstallmentInput[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((v: any) => ({ amount: Number(v.amount), due_date: v.due_date || null }))
+    .filter(v => Number.isFinite(v.amount) && v.amount > 0)
+}
+
+export function renderStoredAgreement(agreement: any, overrides: Partial<AgreementClientFields> = {}) {
+  if (!agreement?.template_html) return null
+  return renderAgreementHtml(agreement.template_html, {
+    serviceName: agreement.service_name,
+    totalFee: agreement.total_fee == null ? null : Number(agreement.total_fee),
+    installments: parseInstallments(agreement.installments),
+    clientName: overrides.name ?? agreement.signer_name,
+    clientBirthDate: overrides.birthDate ?? agreement.client_birth_date,
+    clientNationality: overrides.nationality ?? agreement.client_nationality,
+    clientAddress: overrides.address ?? agreement.client_address,
+    clientEmail: overrides.email ?? agreement.signer_email,
+    purposeOfResidence: overrides.purposeOfResidence ?? agreement.purpose_of_residence,
+    caseNumber: overrides.caseNumber ?? agreement.case_number,
+    authority: overrides.authority ?? agreement.authority,
+    selectedPackage: overrides.selectedPackage ?? agreement.selected_package,
+    signedAt: agreement.signed_at,
   })
 }
 
@@ -40,30 +84,36 @@ export async function fetchSigningData(token: string) {
 
   const [clientRes, serviceRes, companyRes] = await Promise.all([
     caseRow.client_id
-      ? admin.from('clients').select('first_name, last_name, contact_email').eq('id', caseRow.client_id).single()
+      ? admin.from('clients').select('first_name, last_name, contact_email, trc_case_number, billing_address, country_of_origin').eq('id', caseRow.client_id).single()
       : Promise.resolve({ data: null }),
     admin.from('case_services').select('service_id').eq('case_id', caseRow.id).limit(1).maybeSingle(),
     admin.from('company_settings').select('*').limit(1).maybeSingle(),
   ])
 
-  const client = clientRes.data
+  const client = clientRes.data as any
   const clientName = client
     ? ([client.first_name, client.last_name].filter(Boolean).join(' ') || client.contact_email || '')
     : ''
 
-  let serviceName = caseRow.custom_service_name as string | null
-  let totalPrice = caseRow.total_price as number | null
+  let nationality = ''
+  if (client?.country_of_origin) {
+    const { data: country } = await admin.from('countries').select('country').eq('id', client.country_of_origin).maybeSingle()
+    nationality = country?.country || ''
+  }
+
+  let serviceName = agreement.service_name || caseRow.custom_service_name as string | null
+  let totalPrice = agreement.total_fee == null ? caseRow.total_price as number | null : Number(agreement.total_fee)
   let steps: string[] = []
 
-  const serviceId = serviceRes.data?.service_id
+  const serviceId = agreement.service_id || serviceRes.data?.service_id
   if (serviceId) {
     const [{ data: service }, { data: serviceSteps }] = await Promise.all([
       admin.from('services').select('name, gross_price').eq('id', serviceId).single(),
       admin.from('service_steps').select('name').eq('service_id', serviceId).order('position'),
     ])
     if (service) {
-      serviceName = service.name
-      totalPrice = service.gross_price ?? totalPrice
+      serviceName = agreement.service_name || service.name
+      totalPrice = agreement.total_fee == null ? (service.gross_price ?? totalPrice) : totalPrice
     }
     steps = (serviceSteps || []).map(s => s.name)
   }
@@ -80,6 +130,16 @@ export async function fetchSigningData(token: string) {
     customDocumentUrl = signedUrl?.signedUrl ?? null
   }
 
+  const prefill = {
+    birthDate: agreement.client_birth_date || '',
+    nationality: agreement.client_nationality || nationality,
+    address: agreement.client_address || client?.billing_address || '',
+    purposeOfResidence: agreement.purpose_of_residence || '',
+    caseNumber: agreement.case_number || client?.trc_case_number || '',
+    authority: agreement.authority || '',
+    selectedPackage: agreement.selected_package || agreement.service_name || serviceName || '',
+  }
+
   return {
     status: agreement.status as string,
     clientName,
@@ -88,6 +148,26 @@ export async function fetchSigningData(token: string) {
     totalPrice,
     steps,
     customDocumentUrl,
+    templateHtml: agreement.template_html || null,
+    renderedHtml: agreement.status === 'signed' && agreement.signed_rendered_html
+      ? agreement.signed_rendered_html
+      : renderStoredAgreement(agreement, {
+          name: clientName,
+          email: client?.contact_email || '',
+          birthDate: prefill.birthDate,
+          nationality: prefill.nationality,
+          address: prefill.address,
+          purposeOfResidence: prefill.purposeOfResidence,
+          caseNumber: prefill.caseNumber,
+          authority: prefill.authority,
+          selectedPackage: prefill.selectedPackage,
+        }),
+    generation: {
+      serviceName: agreement.service_name || serviceName,
+      totalFee: agreement.total_fee == null ? totalPrice : Number(agreement.total_fee),
+      installments: parseInstallments(agreement.installments),
+    },
+    prefill,
     date: caseRow.created_at ? new Date(caseRow.created_at).toLocaleDateString('en-GB') : null,
     company: (companyRes.data as Record<string, string | null> | null) || {},
     signed: agreement.status === 'signed'
@@ -96,7 +176,12 @@ export async function fetchSigningData(token: string) {
           email: agreement.signer_email,
           pesel: agreement.signer_pesel,
           idNumber: agreement.signer_id_number,
+          birthDate: agreement.client_birth_date,
+          nationality: agreement.client_nationality,
+          address: agreement.client_address,
           signedAt: agreement.signed_at,
+          ip: agreement.signer_ip,
+          userAgent: agreement.signer_user_agent,
           signatureData: agreement.signature_data,
         }
       : null,
@@ -134,23 +219,17 @@ export async function recordAgreementOpen(token: string) {
   return { success: true }
 }
 
-/** Stores the signature and marks the agreement signed. */
+/** Stores client acceptance and marks the agreement signed. */
 export async function signAgreement(
   token: string,
-  fields: {
-    name: string
-    email?: string
-    pesel?: string
-    idNumber?: string
-    signatureData: string
-  },
+  fields: AgreementClientFields,
   meta: { ip?: string | null; userAgent?: string | null } = {}
 ) {
   const admin = createAdminClient()
 
   const { data: agreement } = await admin
     .from('case_agreements')
-    .select('id, case_id, status, custom_document_path')
+    .select('*')
     .eq('token', token)
     .maybeSingle()
   if (!agreement) return { error: 'Agreement not found' }
@@ -158,53 +237,132 @@ export async function signAgreement(
 
   const name = fields.name?.trim()
   if (!name) return { error: 'Name is required' }
-  if (!fields.signatureData || !fields.signatureData.startsWith('data:image/')) {
-    return { error: 'Signature is required' }
+
+  const generated = !!agreement.template_html
+  if (generated) {
+    const required: [string, string | undefined][] = [
+      ['Email', fields.email],
+      ['Date of birth', fields.birthDate],
+      ['Nationality', fields.nationality],
+      ['Address', fields.address],
+      ['Purpose of residence', fields.purposeOfResidence],
+      ['Selected package', fields.selectedPackage],
+    ]
+    const missing = required.find(([, v]) => !v?.trim())
+    if (missing) return { error: `${missing[0]} is required` }
   }
+
+  const signedAt = new Date().toISOString()
+  const signedHtml = generated
+    ? renderAgreementHtml(agreement.template_html, {
+        serviceName: agreement.service_name,
+        totalFee: agreement.total_fee == null ? null : Number(agreement.total_fee),
+        installments: parseInstallments(agreement.installments),
+        clientName: name,
+        clientBirthDate: fields.birthDate,
+        clientNationality: fields.nationality,
+        clientAddress: fields.address,
+        clientEmail: fields.email,
+        purposeOfResidence: fields.purposeOfResidence,
+        caseNumber: fields.caseNumber,
+        authority: fields.authority,
+        selectedPackage: fields.selectedPackage,
+        signedAt,
+      })
+    : null
 
   const { error } = await admin
     .from('case_agreements')
     .update({
       status: 'signed',
-      signed_at: new Date().toISOString(),
+      signed_at: signedAt,
       signer_name: name,
       signer_email: fields.email?.trim() || null,
       signer_pesel: fields.pesel?.trim() || null,
       signer_id_number: fields.idNumber?.trim() || null,
       signer_ip: meta.ip || null,
       signer_user_agent: meta.userAgent || null,
-      signature_data: fields.signatureData,
+      signature_data: fields.signatureData || null,
+      client_birth_date: fields.birthDate || null,
+      client_nationality: fields.nationality?.trim() || null,
+      client_address: fields.address?.trim() || null,
+      purpose_of_residence: fields.purposeOfResidence?.trim() || null,
+      case_number: fields.caseNumber?.trim() || null,
+      authority: fields.authority?.trim() || null,
+      selected_package: fields.selectedPackage?.trim() || null,
+      signed_rendered_html: signedHtml,
       updated_at: new Date().toISOString(),
     })
     .eq('id', agreement.id)
 
   if (error) {
     console.error('Error signing agreement:', error)
-    return { error: 'Failed to save signature' }
+    return { error: 'Failed to save acceptance' }
   }
 
-  await logAgreementToPresale(admin, agreement.case_id, `Service agreement signed by ${name}`)
+  await logAgreementToPresale(admin, agreement.case_id, `Service agreement accepted electronically by ${name}`)
 
-  if (agreement.custom_document_path) {
-    try {
+  try {
+    if (generated && signedHtml) {
+      const pdfBytes = await buildAgreementPdf(signedHtml, {
+        signerName: name,
+        signerEmail: fields.email?.trim() || null,
+        birthDate: fields.birthDate || null,
+        nationality: fields.nationality || null,
+        address: fields.address || null,
+        signedAt,
+        ip: meta.ip || null,
+        userAgent: meta.userAgent || null,
+      })
+      await storeSignedPdf(admin, agreement.id, agreement.case_id, pdfBytes)
+    } else if (agreement.custom_document_path) {
       await stampSignatureIntoPdf(admin, agreement.id, agreement.case_id, agreement.custom_document_path, {
         name,
         email: fields.email?.trim() || null,
         pesel: fields.pesel?.trim() || null,
         idNumber: fields.idNumber?.trim() || null,
-        signatureData: fields.signatureData,
+        signatureData: fields.signatureData || null,
         ip: meta.ip || null,
-        signedAt: new Date().toISOString(),
+        signedAt,
       })
-    } catch (e) {
-      // Signing itself is already recorded — stamping must never fail it.
-      console.error('Failed to stamp signed PDF:', e)
     }
+  } catch (e) {
+    // Signing itself is already recorded — PDF archival must never fail it.
+    console.error('Failed to store signed agreement PDF:', e)
   }
   return { success: true }
 }
 
-/** Appends a signature-record page to the custom agreement PDF and stores the signed copy. */
+async function storeSignedPdf(admin: AdminClient, agreementId: string, caseId: string, bytes: Uint8Array) {
+  const signedPath = `agreements/${caseId}/signed.pdf`
+  const { error: upErr } = await admin.storage
+    .from('case_attachments')
+    .upload(signedPath, bytes, { contentType: 'application/pdf', upsert: true })
+  if (upErr) throw new Error('Could not upload signed document: ' + upErr.message)
+
+  await admin
+    .from('case_agreements')
+    .update({ signed_document_path: signedPath, updated_at: new Date().toISOString() })
+    .eq('id', agreementId)
+
+  const { data: existing } = await admin
+    .from('case_attachments')
+    .select('id')
+    .eq('case_id', caseId)
+    .eq('file_path', signedPath)
+    .maybeSingle()
+  if (!existing) {
+    await admin.from('case_attachments').insert({
+      case_id: caseId,
+      file_name: 'Signed service agreement.pdf',
+      file_path: signedPath,
+      file_size: bytes.byteLength,
+      file_type: 'application/pdf',
+    })
+  }
+}
+
+/** Appends a signature/acceptance page to a legacy custom agreement PDF. */
 async function stampSignatureIntoPdf(
   admin: AdminClient,
   agreementId: string,
@@ -215,7 +373,7 @@ async function stampSignatureIntoPdf(
     email: string | null
     pesel: string | null
     idNumber: string | null
-    signatureData: string
+    signatureData: string | null
     ip: string | null
     signedAt: string
   }
@@ -236,7 +394,7 @@ async function stampSignatureIntoPdf(
   const gray = rgb(0.45, 0.45, 0.45)
   let y = height - 80
 
-  page.drawText('Electronic signature record / Zapis podpisu elektronicznego', {
+  page.drawText('Electronic acceptance record / Zapis akceptacji elektronicznej', {
     x: 56, y, size: 16, font: bold, color: black,
   })
   y -= 16
@@ -245,6 +403,8 @@ async function stampSignatureIntoPdf(
 
   const when = new Date(sig.signedAt).toLocaleString('en-GB', { timeZone: 'Europe/Warsaw' })
   const lines: [string, string | null][] = [
+    ['Name / Imię i nazwisko', sig.name],
+    ['Email', sig.email],
     ['PESEL', sig.pesel],
     ['ID / passport no. / Nr dokumentu', sig.idNumber],
     ['Date and time (CET) / Data i czas', when],
@@ -257,42 +417,41 @@ async function stampSignatureIntoPdf(
     y -= 22
   }
 
-  y -= 10
-  const pngBytes = new Uint8Array(Buffer.from(sig.signatureData.split(',')[1] || '', 'base64'))
-  const img = await pdfDoc.embedPng(pngBytes)
-  const scale = Math.min(220 / img.width, 80 / img.height)
-  page.drawImage(img, {
-    x: 56,
-    y: y - img.height * scale,
-    width: img.width * scale,
-    height: img.height * scale,
-  })
-  y -= img.height * scale + 28
+  if (sig.signatureData?.startsWith('data:image/')) {
+    try {
+      y -= 10
+      const pngBytes = new Uint8Array(Buffer.from(sig.signatureData.split(',')[1] || '', 'base64'))
+      const img = await pdfDoc.embedPng(pngBytes)
+      const scale = Math.min(220 / img.width, 80 / img.height)
+      page.drawImage(img, {
+        x: 56,
+        y: y - img.height * scale,
+        width: img.width * scale,
+        height: img.height * scale,
+      })
+      y -= img.height * scale + 28
+    } catch {
+      y -= 20
+    }
+  } else {
+    y -= 12
+  }
 
   page.drawText(
-    'This page records the electronic signature applied to the preceding agreement via the',
+    'This page records the electronic acceptance of the preceding agreement via the',
     { x: 56, y, size: 8.5, font, color: gray }
   )
   y -= 12
   page.drawText(
-    'Foreigners.pl signing page. / Strona dokumentuje złożenie podpisu elektronicznego na',
+    'Foreigners.pl signing page. / Strona dokumentuje elektroniczną akceptację',
     { x: 56, y, size: 8.5, font, color: gray }
   )
   y -= 12
   page.drawText(
-    'poprzedzającej umowie za pośrednictwem strony podpisu Foreigners.pl.',
+    'poprzedzającej umowy za pośrednictwem strony podpisu Foreigners.pl.',
     { x: 56, y, size: 8.5, font, color: gray }
   )
 
   const signedBytes = await pdfDoc.save()
-  const signedPath = `agreements/${caseId}/signed.pdf`
-  const { error: upErr } = await admin.storage
-    .from('case_attachments')
-    .upload(signedPath, signedBytes, { contentType: 'application/pdf', upsert: true })
-  if (upErr) throw new Error('Could not upload signed document: ' + upErr.message)
-
-  await admin
-    .from('case_agreements')
-    .update({ signed_document_path: signedPath, updated_at: new Date().toISOString() })
-    .eq('id', agreementId)
+  await storeSignedPdf(admin, agreementId, caseId, signedBytes)
 }

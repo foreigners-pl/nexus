@@ -29,6 +29,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       email: body.email,
       pesel: body.pesel,
       idNumber: body.idNumber,
+      birthDate: body.birthDate,
+      nationality: body.nationality,
+      address: body.address,
+      purposeOfResidence: body.purposeOfResidence,
+      caseNumber: body.caseNumber,
+      authority: body.authority,
+      selectedPackage: body.selectedPackage,
       signatureData: body.signatureData,
     },
     { ip, userAgent }
