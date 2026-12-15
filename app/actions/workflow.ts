@@ -1041,7 +1041,7 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
   const { data: rows, error } = await supabase
     .from('cases')
     .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-    .or(`assigned_to.eq.${user.id},csr_id.eq.${user.id}`)
+    .eq('assigned_to', user.id)
 
   if (error) return { cases: [], error: error.message }
 
