@@ -200,7 +200,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   }
 
   return (
-    <div className="max-w-6xl mx-auto py-8 px-4 md:px-6">
+    <div className="@container max-w-6xl mx-auto py-6 px-2 md:px-4">
       <div className="mb-6 print:hidden">
         <h1 className="text-lg font-semibold text-[hsl(var(--color-text-primary))]">Service agreement</h1>
         <p className="text-xs text-[hsl(var(--color-text-secondary))] mt-1">
@@ -208,7 +208,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start print:hidden">
+      <div className="grid grid-cols-1 @[1120px]:grid-cols-2 gap-5 items-start print:hidden">
         <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-4">
           <h2 className="text-sm font-semibold text-[hsl(var(--color-text-primary))] mb-3">Generation</h2>
           {error && <p className="text-sm text-red-400 mb-3">{error}</p>}
@@ -255,13 +255,13 @@ export default function AgreementPage({ params }: AgreementPageProps) {
               <p className="text-[11px] text-[hsl(var(--color-text-muted))]">No discounts</p>
             )}
             {discounts.map((discount, idx) => (
-              <div key={idx} className="grid grid-cols-[1fr_112px_32px] gap-2">
+              <div key={idx} className="grid grid-cols-[minmax(0,1fr)_112px_32px] gap-2">
                 <input
                   placeholder="Reason"
                   value={discount.reason}
                   disabled={signed}
                   onChange={e => updateDiscount(idx, { reason: e.target.value })}
-                  className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
+                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
                 />
                 <input
                   type="number"
@@ -271,7 +271,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
                   value={discount.amount || ''}
                   disabled={signed}
                   onChange={e => updateDiscount(idx, { amount: Number(e.target.value) })}
-                  className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
+                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
                 />
                 {!signed ? (
                   <button
@@ -304,7 +304,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
           </div>
           <div className="space-y-2 mb-4">
             {installments.map((inst, idx) => (
-              <div key={idx} className="grid grid-cols-[1fr_150px_32px] gap-2">
+              <div key={idx} className="grid grid-cols-[minmax(0,1fr)_136px_32px] gap-2">
                 <input
                   type="number"
                   min="0"
@@ -313,14 +313,14 @@ export default function AgreementPage({ params }: AgreementPageProps) {
                   value={inst.amount || ''}
                   disabled={signed}
                   onChange={e => updateInstallment(idx, { amount: Number(e.target.value) })}
-                  className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
+                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
                 />
                 <input
                   type="date"
                   value={inst.due_date || ''}
                   disabled={signed}
                   onChange={e => updateInstallment(idx, { due_date: e.target.value })}
-                  className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
+                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
                 />
                 {!signed ? (
                   <button
