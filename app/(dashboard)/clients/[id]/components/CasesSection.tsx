@@ -321,8 +321,10 @@ export function CasesSection({ clientId, cases, onCaseAdded }: CasesSectionProps
           )}
         </div>
       </Modal>
-      <div className="flex justify-between items-center mb-3">
-        <h2 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Cases</h2>
+      <div className="flex justify-between items-center mb-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[hsl(var(--color-text-muted))]">
+          Active cases ({activeCases.length})
+        </p>
         <Button size="sm" onClick={() => setIsModalOpen(true)}>
           + Add Case
         </Button>
