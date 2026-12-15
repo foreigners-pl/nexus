@@ -244,6 +244,19 @@ export default function InstallmentPage({ params }: InstallmentPageProps) {
         { amount: parseFloat(discountAmount) || 0, notes: discountNotes }
       )
       if (result.error) { flashError(result.error); return }
+      // Online invoices: create + finalize the Stripe invoice NOW, at
+      // generation — the Stripe PDF/hosted page exist from this moment, so
+      // Download shows what the client will actually receive.
+      if (paymentType === 'online' && result.invoice?.id) {
+        const stripeResult = await createStripeInvoice(result.invoice.id, {
+          autoSend: false,
+          paymentType: 'online',
+          dueDate: installment.due_date || undefined,
+          email: recipientEmails[0] || sendEmail || undefined,
+        })
+        if (stripeResult.error) { flashError(`Stripe error: ${stripeResult.error}`); return }
+        await finalizeStripeInvoice(result.invoice.id)
+      }
       setInvoiceName(editName.trim() || displayName)
       await reload()
     } finally { setSubmitting(false) }

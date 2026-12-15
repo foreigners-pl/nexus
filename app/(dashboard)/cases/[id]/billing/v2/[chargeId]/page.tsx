@@ -267,6 +267,18 @@ export default function ChargePage({ params }: ChargePageProps) {
       )
       if (result.error) { setError(result.error); return }
       if (result.invoice) await linkInvoiceCharges(result.invoice.id, [charge.id, ...linkedCharges.map((c: any) => c.id)])
+      // create + finalize the Stripe invoice at generation so Download shows
+      // the real client-facing document immediately
+      if (paymentType === 'online' && result.invoice?.id) {
+        const stripeResult = await createStripeInvoice(result.invoice.id, {
+          autoSend: false,
+          paymentType: 'online',
+          dueDate: charge.due_date || undefined,
+          email: recipientEmails[0] || sendEmail || undefined,
+        })
+        if (stripeResult.error) { setError(`Stripe error: ${stripeResult.error}`); return }
+        await finalizeStripeInvoice(result.invoice.id)
+      }
       await reload()
     })
     setSubmitting(false)
