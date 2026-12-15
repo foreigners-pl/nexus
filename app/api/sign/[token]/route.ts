@@ -42,5 +42,5 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   )
 
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 })
-  return NextResponse.json({ success: true })
+  return NextResponse.json({ success: true, signedAt: result.signedAt || null })
 }

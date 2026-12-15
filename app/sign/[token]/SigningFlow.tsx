@@ -60,8 +60,8 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
 
   const shownHtml = frozenHtml || liveHtml
 
-  const input = 'w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2.5 text-sm text-[hsl(var(--color-text-primary))] outline-none'
-  const label = 'block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1'
+  const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-[#17233d]'
+  const label = 'block text-xs font-medium text-gray-600 mb-1'
 
   const submit = async () => {
     setError(null)
@@ -102,16 +102,18 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
   }
 
   return (
-    <div className="min-h-screen py-8 px-4 md:px-6">
+    <div className="min-h-screen bg-[#f3f4f1] py-8 px-4 md:px-6 text-[#17233d]">
       <div className="max-w-6xl mx-auto">
-        <div className="mb-6 text-center print:hidden">
-          <h1 className="text-xl font-semibold text-[hsl(var(--color-text-primary))]">Foreigners.pl</h1>
-          <p className="text-sm text-[hsl(var(--color-text-secondary))] mt-1">Service agreement / Umowa o świadczenie usług</p>
+        <div className="mb-7 text-center print:hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/branding/logo.png" alt="Foreigners.pl" className="h-10 mx-auto mb-3" />
+          <p className="text-sm text-gray-600 mt-1">Service agreement / Umowa o świadczenie usług</p>
         </div>
 
         {generated && shownHtml ? (
           <AgreementHtmlDocument
             html={shownHtml}
+            serviceName={data.generation?.serviceName || data.serviceName}
             showAcceptance={signed}
             acceptance={{
               signerName: name,
@@ -127,8 +129,8 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
         ) : (
           <>
             {data.customDocumentUrl && (
-              <div className="mb-5 rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-4 text-center">
-                <a href={data.customDocumentUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-[hsl(var(--color-primary))] underline">
+              <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 text-center">
+                <a href={data.customDocumentUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-[#a91d2a] underline">
                   Open the agreement document PDF
                 </a>
               </div>
@@ -146,27 +148,27 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
         )}
 
         {signed ? (
-          <div className="mt-8 rounded-xl border border-green-500/40 bg-green-500/10 p-5 text-center print:hidden">
-            <p className="font-medium text-green-400">Agreement accepted / Umowa zaakceptowana</p>
-            <p className="text-sm text-[hsl(var(--color-text-secondary))] mt-1">
+          <div className="mt-8 rounded-xl border border-green-200 bg-green-50 p-5 text-center print:hidden">
+            <p className="font-medium text-green-700">Agreement accepted / Umowa zaakceptowana</p>
+            <p className="text-sm text-gray-600 mt-1">
               Thank you — your acceptance has been recorded and sent to your Foreigners.pl team.
             </p>
             <button
               onClick={() => window.print()}
-              className="mt-3 rounded-lg border border-[hsl(var(--color-border))] px-3 py-2 text-xs text-[hsl(var(--color-text-primary))]"
+              className="mt-3 rounded-lg border border-[hsl(var(--color-border))] px-3 py-2 text-xs text-gray-900"
             >
               Print / save a copy
             </button>
           </div>
         ) : (
-          <div className="mt-8 rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-5 space-y-4 print:hidden">
+          <div className="mt-8 rounded-xl border border-gray-200 bg-white p-5 space-y-4 print:hidden">
             <div>
-              <h2 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Your details / Twoje dane</h2>
-              <p className="text-xs text-[hsl(var(--color-text-secondary))] mt-1">
+              <h2 className="text-base font-semibold text-gray-900">Your details / Twoje dane</h2>
+              <p className="text-xs text-gray-600 mt-1">
                 Fill in the blanks in the agreement, then click “Akceptuję / I agree”.
               </p>
             </div>
-            {error && <p className="text-sm text-red-400">{error}</p>}
+            {error && <p className="text-sm text-red-600">{error}</p>}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -229,11 +231,11 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
             <button
               onClick={submit}
               disabled={submitting}
-              className="w-full rounded-xl bg-[hsl(var(--color-primary))] py-3.5 text-sm font-semibold text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+              className="w-full rounded-xl bg-[#17233d] py-3.5 text-sm font-semibold text-white hover:opacity-90 transition-opacity disabled:opacity-50"
             >
               {submitting ? 'Accepting… / Akceptowanie…' : 'Akceptuję / I agree'}
             </button>
-            <p className="text-[11px] text-[hsl(var(--color-text-muted))] text-center">
+            <p className="text-[11px] text-gray-400 text-center">
               By clicking you conclude the agreement electronically. The system records the date, time and identification details.
               <br />Kliknięcie oznacza zawarcie umowy elektronicznie. System zapisuje datę, godzinę i dane identyfikacyjne.
             </p>

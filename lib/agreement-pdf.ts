@@ -1,6 +1,7 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { DEJAVU_SANS_BASE64 } from '@/lib/pdf-font'
+import { AGREEMENT_LOGO_PNG_BASE64 } from '@/lib/agreement-logo'
 
 export interface AgreementPdfMeta {
   signerName?: string | null
@@ -11,6 +12,7 @@ export interface AgreementPdfMeta {
   signedAt?: string | null
   ip?: string | null
   userAgent?: string | null
+  serviceName?: string | null
 }
 
 const PAGE_W = 595.28
@@ -111,6 +113,10 @@ function drawLines(page: PDFPage, lines: string[], x: number, y: number, font: P
   })
 }
 
+function hasSectionHeading(html: string) {
+  return /<h2[\s>]/i.test(html)
+}
+
 function fmtDateTime(value?: string | null) {
   if (!value) return ''
   const d = new Date(value)
@@ -129,21 +135,78 @@ export async function buildAgreementPdf(renderedHtml: string, meta: AgreementPdf
   const fontBytes = new Uint8Array(Buffer.from(DEJAVU_SANS_BASE64, 'base64'))
   const font = await pdfDoc.embedFont(fontBytes, { subset: true })
 
+  let logoImage = null as Awaited<ReturnType<typeof pdfDoc.embedPng>> | null
+  try {
+    logoImage = await pdfDoc.embedPng(new Uint8Array(Buffer.from(AGREEMENT_LOGO_PNG_BASE64, 'base64')))
+  } catch {
+    logoImage = null
+  }
+
   const colW = (PAGE_W - MARGIN_X * 2 - GUTTER) / 2
   const xLeft = MARGIN_X
   const xRight = MARGIN_X + colW + GUTTER
   const usableH = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM
   const black = rgb(0.08, 0.08, 0.08)
   const gray = rgb(0.42, 0.42, 0.42)
+  const navy = rgb(23 / 255, 35 / 255, 61 / 255)
+  const red = rgb(169 / 255, 29 / 255, 42 / 255)
+  const white = rgb(1, 1, 1)
+
+  const centered = (text: string, size: number) => (PAGE_W - font.widthOfTextAtSize(text, size)) / 2
 
   let page = pdfDoc.addPage([PAGE_W, PAGE_H])
   let y = PAGE_H - MARGIN_TOP
+
+  const continuationHeader = () => {
+    if (logoImage) {
+      const w = 92
+      page.drawImage(logoImage, { x: MARGIN_X, y: PAGE_H - 31, width: w, height: w * logoImage.height / logoImage.width })
+    } else {
+      page.drawText('FOREIGNERS.PL', { x: MARGIN_X, y: PAGE_H - 28, size: 8, font, color: navy })
+    }
+    y = PAGE_H - 46
+  }
+
+  const firstHeader = () => {
+    if (logoImage) {
+      const w = 142
+      page.drawImage(logoImage, { x: MARGIN_X, y: PAGE_H - 68, width: w, height: w * logoImage.height / logoImage.width })
+    } else {
+      page.drawText('FOREIGNERS.PL', { x: MARGIN_X, y: PAGE_H - 52, size: 15, font, color: navy })
+    }
+    const companyLines = ['FOREIGNERS.PL sp. z o.o.', 'ul. 3 Maja 31/4, 40-097 Katowice', 'KRS 0001124675 | NIP 6343044313']
+    companyLines.forEach((line, idx) => {
+      page.drawText(line, { x: PAGE_W - MARGIN_X - font.widthOfTextAtSize(line, 6.8), y: PAGE_H - 40 - idx * 9, size: 6.8, font, color: navy })
+    })
+    y = PAGE_H - 92
+    page.drawText('UMOWA O ŚWIADCZENIE USŁUG DORADCZO-ADMINISTRACYJNYCH', { x: centered('UMOWA O ŚWIADCZENIE USŁUG DORADCZO-ADMINISTRACYJNYCH', 12.5), y, size: 12.5, font, color: navy })
+    y -= 17
+    page.drawText('ADVISORY AND ADMINISTRATIVE SERVICES AGREEMENT', { x: centered('ADVISORY AND ADMINISTRATIVE SERVICES AGREEMENT', 8.7), y, size: 8.7, font, color: red })
+    y -= 15
+    const rawService = meta.serviceName || 'Service agreement'
+    const service = rawService.toLowerCase().includes('trc takeover') ? `Przejęcie sprawy o pobyt czasowy | ${rawService}` : rawService
+    page.drawText(service, { x: Math.max(MARGIN_X, centered(service, 7.5)), y, size: 7.5, font, color: gray })
+    y -= 15
+    page.drawRectangle({ x: MARGIN_X, y: y - 4, width: PAGE_W - MARGIN_X * 2, height: 14, color: navy })
+    page.drawText('POLSKI', { x: MARGIN_X + colW / 2 - font.widthOfTextAtSize('POLSKI', 6) / 2, y, size: 6, font, color: white })
+    page.drawText('ENGLISH', { x: xRight + colW / 2 - font.widthOfTextAtSize('ENGLISH', 6) / 2, y, size: 6, font, color: white })
+    y -= 18
+  }
+
   const newPage = () => {
     page = pdfDoc.addPage([PAGE_W, PAGE_H])
     y = PAGE_H - MARGIN_TOP
+    continuationHeader()
   }
 
-  const rows = extractRows(renderedHtml)
+  firstHeader()
+
+  // Branding/title chrome is drawn by this PDF builder; remove the editable
+  // template's plain-text fallback rows so they are not duplicated.
+  const contentHtml = renderedHtml
+    .replace(/<tr[^>]*class=["'][^"']*brand-row[^"']*["'][^>]*>[\s\S]*?<\/tr>/gi, '')
+    .replace(/<tr[^>]*class=["'][^"']*title-row[^"']*["'][^>]*>[\s\S]*?<\/tr>/gi, '')
+  const rows = extractRows(contentHtml)
   rows.forEach(([leftHtml, rightHtml]) => {
     const left = wrapText(htmlToText(leftHtml), font, FONT_SIZE, colW)
     const right = wrapText(htmlToText(rightHtml), font, FONT_SIZE, colW)
@@ -159,8 +222,20 @@ export async function buildAgreementPdf(renderedHtml: string, meta: AgreementPdf
         availableLines = Math.floor((y - MARGIN_BOTTOM - ROW_GAP) / LINE_H)
       }
       const count = Math.max(1, Math.min(availableLines, maxLines - offset))
-      drawLines(page, left.slice(offset, offset + count), xLeft, y, font, FONT_SIZE, black)
-      drawLines(page, right.slice(offset, offset + count), xRight, y, font, FONT_SIZE, black)
+      const sectionStart = offset === 0 && hasSectionHeading(leftHtml) && hasSectionHeading(rightHtml)
+      if (sectionStart) {
+        page.drawRectangle({ x: xLeft - 3, y: y - 2, width: colW + 5, height: LINE_H, color: navy })
+        page.drawRectangle({ x: xRight - 3, y: y - 2, width: colW + 5, height: LINE_H, color: navy })
+        const leftRest = left.slice(offset + 1, offset + count)
+        const rightRest = right.slice(offset + 1, offset + count)
+        if (left[offset]) page.drawText(left[offset], { x: xLeft + 2, y, size: FONT_SIZE, font, color: white })
+        if (right[offset]) page.drawText(right[offset], { x: xRight + 2, y, size: FONT_SIZE, font, color: white })
+        drawLines(page, leftRest, xLeft, y - LINE_H, font, FONT_SIZE, black)
+        drawLines(page, rightRest, xRight, y - LINE_H, font, FONT_SIZE, black)
+      } else {
+        drawLines(page, left.slice(offset, offset + count), xLeft, y, font, FONT_SIZE, black)
+        drawLines(page, right.slice(offset, offset + count), xRight, y, font, FONT_SIZE, black)
+      }
       y -= count * LINE_H + ROW_GAP
       offset += count
       if (offset < maxLines) newPage()

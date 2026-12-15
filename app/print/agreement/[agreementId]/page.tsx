@@ -64,15 +64,17 @@ export default async function PrintAgreement({ params, searchParams }: PrintAgre
     <>
       {!viewOnly && <PrintTrigger />}
       {viewOnly && (
-        <div className="print:hidden sticky top-0 z-10 bg-white/95 border-b border-gray-200">
+        <div className="print:hidden sticky top-0 z-10 bg-[#f3f4f1]/95 border-b border-gray-200">
           <div className="max-w-[1060px] mx-auto px-7 py-3 flex items-center justify-between gap-4">
             <p className="text-sm text-gray-600">Agreement preview</p>
             <PrintButton />
           </div>
         </div>
       )}
+      <div className="min-h-screen bg-[#f3f4f1] py-6 print:bg-white print:py-0">
       <AgreementHtmlDocument
         html={html}
+        serviceName={agreement.service_name}
         showAcceptance={agreement.status === 'signed'}
         acceptance={agreement.status === 'signed' ? {
           signerName: agreement.signer_name,
@@ -85,6 +87,7 @@ export default async function PrintAgreement({ params, searchParams }: PrintAgre
           userAgent: agreement.signer_user_agent,
         } : null}
       />
+      </div>
     </>
   )
 }

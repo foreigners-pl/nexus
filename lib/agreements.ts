@@ -326,6 +326,7 @@ export async function signAgreement(
         signedAt,
         ip: meta.ip || null,
         userAgent: meta.userAgent || null,
+        serviceName: agreement.service_name,
       })
       await storeSignedPdf(admin, agreement.id, agreement.case_id, pdfBytes)
     } else if (agreement.custom_document_path) {
@@ -343,7 +344,7 @@ export async function signAgreement(
     // Signing itself is already recorded — PDF archival must never fail it.
     console.error('Failed to store signed agreement PDF:', e)
   }
-  return { success: true }
+  return { success: true, signedAt }
 }
 
 async function storeSignedPdf(admin: AdminClient, agreementId: string, caseId: string, bytes: Uint8Array) {

@@ -4,7 +4,6 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { headers } from 'next/headers'
 import {
   fetchSigningData,
   recordAgreementOpen as recordOpen,
@@ -15,15 +14,9 @@ import { defaultTemplateForService, sanitizeAgreementTemplate, type AgreementDis
 
 const FROM_ADDRESS = 'Foreigners.pl <noreply@foreigners.pl>'
 
-/** Public origin hosting the signing page. Defaults to the host the staff member is using. */
+/** Public origin hosting the client-facing signing page. */
 async function agreementBaseUrl() {
-  const configured = process.env.AGREEMENT_BASE_URL
-  if (configured) return configured
-  const h = await headers()
-  const host = h.get('x-forwarded-host') || h.get('host')
-  if (!host) return 'https://foreigners.pl'
-  const proto = h.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https')
-  return `${proto}://${host}`
+  return process.env.AGREEMENT_BASE_URL || 'https://foreigners.pl'
 }
 
 /** Get-or-create the agreement row for a case (authed staff side). */
