@@ -10,6 +10,7 @@ interface SignaturePadProps {
 export function SignaturePad({ onChange }: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawing = useRef(false)
+  const hasInk = useRef(false)
   const [empty, setEmpty] = useState(true)
 
   useEffect(() => {
@@ -52,11 +53,13 @@ export function SignaturePad({ onChange }: SignaturePadProps) {
     ctx.lineTo(x, y)
     ctx.stroke()
     setEmpty(false)
-    onChange(canvasRef.current!.toDataURL('image/png'))
+    hasInk.current = true
   }
 
   const end = () => {
+    if (!drawing.current) return
     drawing.current = false
+    if (hasInk.current) onChange(canvasRef.current!.toDataURL('image/png'))
   }
 
   const clear = () => {
@@ -66,6 +69,7 @@ export function SignaturePad({ onChange }: SignaturePadProps) {
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, rect.width, rect.height)
     setEmpty(true)
+    hasInk.current = false
     onChange(null)
   }
 
