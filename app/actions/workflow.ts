@@ -1027,6 +1027,8 @@ export interface MissingActionCase {
    *  case's creation if it never had one. Approximate: doesn't account
    *  for actions closed before the case entered service steps. */
   neglected_since: string | null
+  /** no_tasks = lawyer's case with zero open actions; no_lawyer = CSR's case with no lawyer assigned */
+  neglect_reason?: 'no_tasks' | 'no_lawyer'
 }
 
 /**
@@ -1040,8 +1042,8 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
 
   const { data: rows, error } = await supabase
     .from('cases')
-    .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-    .eq('assigned_to', user.id)
+    .select('id, case_code, created_at, assigned_to, csr_id, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+    .or(`assigned_to.eq.${user.id},and(csr_id.eq.${user.id},assigned_to.is.null)`)
 
   if (error) return { cases: [], error: error.message }
 
@@ -1063,7 +1065,9 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
     .in('case_id', eligible.map((c: any) => c.id))
 
   const hasAction = new Set((openActions || []).map(r => r.case_id))
-  const neglected = eligible.filter((c: any) => !hasAction.has(c.id))
+  const neglected = eligible
+    .filter((c: any) => (c.assigned_to ? !hasAction.has(c.id) : true))
+    .map((c: any) => ({ ...c, neglect_reason: c.assigned_to ? 'no_tasks' : 'no_lawyer' }))
 
   // Neglect started when the case's last action was closed — or at case
   // creation if it never had one.
@@ -1087,6 +1091,7 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
         ? [c.clients.first_name, c.clients.last_name].filter(Boolean).join(' ')
         : null,
       step_name: c.step?.name ?? null,
+      neglect_reason: c.neglect_reason,
       neglected_since: lastClosed.get(c.id) ?? c.created_at ?? null,
     })),
   }

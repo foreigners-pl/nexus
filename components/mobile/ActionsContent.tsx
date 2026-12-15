@@ -64,7 +64,10 @@ function MissingActionRow({ item }: { item: MissingActionCase }) {
             {item.client_name || item.case_code || 'Case'}
           </p>
           <p className="text-xs text-[hsl(var(--color-text-secondary))] mt-0.5 truncate">
-            {item.step_name || 'In service'}
+            <span className={item.neglect_reason === 'no_lawyer' ? 'text-red-400 font-medium' : 'text-amber-400/90 font-medium'}>
+              {item.neglect_reason === 'no_lawyer' ? 'No lawyer assigned' : 'No active task'}
+            </span>
+            {' · '}{item.step_name || 'In service'}
             {item.case_code && item.client_name && ` · ${item.case_code}`}
           </p>
         </div>

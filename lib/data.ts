@@ -618,12 +618,13 @@ export async function fetchCasesMissingActions() {
   const me = await meId()
   if (!me) return { cases: [] as any[] }
 
-  // Neglected belongs to the lawyer alone: past presale the case is theirs
-  // to drive, so the CSR is never flagged for it — even on their own cases.
+  // Two flavors of neglect, by role:
+  //  - lawyer: their cases past presale with zero open actions ("no active task")
+  //  - CSR: their cases past presale with no lawyer assigned at all ("no lawyer")
   const { data: rows } = await supabase
     .from('cases')
-    .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-    .eq('assigned_to', me)
+    .select('id, case_code, created_at, assigned_to, csr_id, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+    .or(`assigned_to.eq.${me},and(csr_id.eq.${me},assigned_to.is.null)`)
 
   const eligible = (rows || []).filter((c: any) =>
     c.step &&
@@ -643,7 +644,11 @@ export async function fetchCasesMissingActions() {
     .in('case_id', eligible.map((c: any) => c.id))
 
   const hasAction = new Set((openActions || []).map(r => r.case_id))
-  const neglected = eligible.filter((c: any) => !hasAction.has(c.id))
+  // No-lawyer cases are neglect by themselves — no task requirement. Cases
+  // with a lawyer only count when they also have zero open actions.
+  const neglected = eligible
+    .filter((c: any) => (c.assigned_to ? !hasAction.has(c.id) : true))
+    .map((c: any) => ({ ...c, neglect_reason: c.assigned_to ? 'no_tasks' : 'no_lawyer' }))
 
   // Neglect started when the case's last action was closed — or at case
   // creation if it never had one.
@@ -667,6 +672,7 @@ export async function fetchCasesMissingActions() {
         ? [c.clients.first_name, c.clients.last_name].filter(Boolean).join(' ')
         : null,
       step_name: c.step?.name ?? null,
+      neglect_reason: c.neglect_reason,
       neglected_since: lastClosed.get(c.id) ?? c.created_at ?? null,
     })),
   }

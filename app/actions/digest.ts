@@ -90,7 +90,7 @@ export async function sendMorningDigests(onlyUserId?: string): Promise<{ sent: n
       if (upcoming.length) taskSubs.push('Upcoming:', ...upcoming.map(taskBullet))
       if (undated.length) taskSubs.push('Undated:', ...undated.map(taskBullet))
       if (tasks.length) taskSubs.push('Board:', ...tasks.map(t => `• ${clip(t.title) || 'Task'}${t.board ? ` - ${t.board}` : ''}`))
-      if (neglected.length) taskSubs.push('Neglected:', ...neglected.map((c: any) => `• ${link(firstOf(c.case), c.case_id)} - please create a task`))
+      if (neglected.length) taskSubs.push('Neglected:', ...neglected.map((c: any) => `• ${link(firstOf(c.case), c.case_id)} - ${c.reason === 'no_lawyer' ? 'please assign a lawyer' : 'please create a task'}`))
       if (taskSubs.length) sections.push(['Tasks', ...taskSubs].join('\n'))
 
       // Requests — same treatment, everything clickable

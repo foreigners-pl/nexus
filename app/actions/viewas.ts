@@ -155,8 +155,8 @@ export async function getViewAsActionsData(userId: string) {
 
   const { data: rows } = await supabase
     .from('cases')
-    .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-    .eq('assigned_to', t.id)
+    .select('id, case_code, created_at, assigned_to, csr_id, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+    .or(`assigned_to.eq.${t.id},and(csr_id.eq.${t.id},assigned_to.is.null)`)
   const eligible = (rows || []).filter((c: any) =>
     c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
     !(c.status?.name || '').toLowerCase().startsWith('complet'))
@@ -169,7 +169,9 @@ export async function getViewAsActionsData(userId: string) {
       .is('completed_at', null)
       .in('case_id', eligible.map((c: any) => c.id))
     const has = new Set((open || []).map((r: any) => r.case_id))
-    const neglected = eligible.filter((c: any) => !has.has(c.id))
+    const neglected = eligible
+      .filter((c: any) => (c.assigned_to ? !has.has(c.id) : true))
+      .map((c: any) => ({ ...c, neglect_reason: c.assigned_to ? 'no_tasks' : 'no_lawyer' }))
     const { data: closedActs } = await supabase
       .from('case_entries')
       .select('case_id, completed_at')
@@ -186,6 +188,7 @@ export async function getViewAsActionsData(userId: string) {
       case_code: c.case_code ?? null,
       client_name: clientOf(c),
       step_name: c.step?.name ?? null,
+      neglect_reason: c.neglect_reason,
       neglected_since: lastClosed.get(c.id) ?? c.created_at ?? null,
     }))
   }

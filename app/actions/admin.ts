@@ -577,18 +577,22 @@ export async function getUsageOverview(): Promise<{ users: UsageRow[]; canManage
     if (!c.step) continue
     if (c.step.step_type === 'eligibility' || c.step.step_type === 'presale') continue
     if ((c.status?.name || '').toLowerCase().startsWith('complet')) continue
-    if (openActionCaseIds.has(c.id)) continue
+    // Two flavors: lawyerless cases are the CSR's problem regardless of
+    // tasks; lawyer-assigned cases count only when they have no open action.
+    const noLawyer = !c.assigned_to
+    if (!noLawyer && openActionCaseIds.has(c.id)) continue
+    if (noLawyer && !c.csr_id) continue // unstaffed entirely — nobody to flag
     const item: UsageItem = {
       id: c.id,
       title: caseLabel(c) || c.case_code || 'Case',
-      subtitle: c.step.name || 'In service',
+      subtitle: `${noLawyer ? 'No lawyer assigned' : 'No active task'} · ${c.step.name || 'In service'}`,
       date: null,
       tag: 'neglected',
       href: `/cases/${c.id}/progress`,
     }
-    // Neglect is the lawyer's responsibility — never attributed to the CSR.
-    if (c.assigned_to) {
-      ;(neglectedByUser[c.assigned_to] ??= []).push(item)
+    const owner = noLawyer ? c.csr_id : c.assigned_to
+    if (owner) {
+      ;(neglectedByUser[owner] ??= []).push(item)
     }
   }
 

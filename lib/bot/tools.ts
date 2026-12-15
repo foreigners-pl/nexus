@@ -209,13 +209,13 @@ export async function runTool(supabase: Supabase, me: BotUser, name: string, arg
       const upcoming = dated.filter((a: any) => new Date(a.due_date).getTime() > today.getTime()).map(row)
       const undated = (data || []).filter((a: any) => !a.due_date).map(row)
 
-      // Neglected = cases where I'm the lawyer (assigned_to), past presale,
-      // not completed, with zero open actions — same definition the Actions
-      // page uses. The CSR is never flagged for neglect.
+      // Neglected, two flavors — same definition the Actions page uses:
+      // lawyer: past-presale cases with zero open actions ("no active task");
+      // CSR: past-presale cases with no lawyer assigned at all ("no lawyer").
       const { data: myCases } = await supabase
         .from('cases')
-        .select('id, case_code, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-        .eq('assigned_to', me.id)
+        .select('id, case_code, assigned_to, csr_id, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
+        .or(`assigned_to.eq.${me.id},and(csr_id.eq.${me.id},assigned_to.is.null)`)
       const eligible = (myCases || []).filter((c: any) =>
         c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
         !(c.status?.name || '').toLowerCase().startsWith('complet'))
@@ -224,8 +224,12 @@ export async function runTool(supabase: Supabase, me: BotUser, name: string, arg
         const { data: open } = await supabase.from('case_entries').select('case_id')
           .eq('kind', 'action').is('completed_at', null).in('case_id', eligible.map((c: any) => c.id))
         const has = new Set((open || []).map(r => r.case_id))
-        neglected = eligible.filter((c: any) => !has.has(c.id))
-          .map((c: any) => ({ case: caseLabel(c), case_id: c.id, step: c.step?.name ?? null }))
+        neglected = eligible
+          .filter((c: any) => (c.assigned_to ? !has.has(c.id) : true))
+          .map((c: any) => ({
+            case: caseLabel(c), case_id: c.id, step: c.step?.name ?? null,
+            reason: c.assigned_to ? 'no_tasks' : 'no_lawyer',
+          }))
       }
       return { today: todayList, late, upcoming, undated, neglected_cases: neglected }
     }
