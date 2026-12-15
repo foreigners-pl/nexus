@@ -65,6 +65,116 @@ function cleanDiscounts(input: AgreementDiscountInput[]) {
     .filter(d => d.amount > 0 || d.reason)
 }
 
+/** Agreement-linked installments can be regenerated only while untouched by billing activity. */
+async function agreementBillingSyncBlocker(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  agreementId: string
+) {
+  const { data: existing } = await supabase
+    .from('installments')
+    .select('id, paid')
+    .eq('agreement_id', agreementId)
+    .order('position', { ascending: true })
+  const rows = existing || []
+  const ids = rows.map((i: any) => i.id).filter(Boolean)
+  if (!ids.length) return null
+  if (rows.some((i: any) => i.paid)) {
+    return 'Agreement installments already include a paid installment. Adjust billing manually before regenerating.'
+  }
+
+  const [invoiceRes, childRes] = await Promise.all([
+    supabase.from('invoices').select('id, status, installment_id').in('installment_id', ids),
+    supabase.from('installments').select('id').in('parent_installment_id', ids).limit(1),
+  ])
+  if ((invoiceRes.data || []).some((i: any) => i.status !== 'cancelled')) {
+    return 'Agreement installments already have invoices. Cancel/remove those invoices or adjust billing manually before regenerating.'
+  }
+  if ((childRes.data || []).length) {
+    return 'Agreement installments already have linked refund/payment rows. Adjust billing manually before regenerating.'
+  }
+  return null
+}
+
+/** Mirrors the generated agreement fee and schedule into the current Billing tab. */
+async function syncAgreementBilling(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  input: {
+    caseId: string
+    agreementId: string
+    totalFee: number
+    installments: AgreementInstallmentInput[]
+  }
+) {
+  const { error: totalError } = await supabase
+    .from('cases')
+    .update({ total_price: input.totalFee })
+    .eq('id', input.caseId)
+  if (totalError) throw new Error('Failed to update billing total: ' + totalError.message)
+
+  const { data: existingData } = await supabase
+    .from('installments')
+    .select('id, position')
+    .eq('agreement_id', input.agreementId)
+    .order('position', { ascending: true })
+  const existing = existingData || []
+
+  // If the agreement form was prefilled from already-created manual billing rows,
+  // adopt exact unpaid amount/date matches instead of duplicating them.
+  const { data: unlinkedData } = await supabase
+    .from('installments')
+    .select('id, amount, due_date, paid, parent_installment_id, is_balance, agreement_id')
+    .eq('case_id', input.caseId)
+    .is('agreement_id', null)
+  const adoptedIds = new Set<string>()
+  const adoptable = (unlinkedData || []).filter((i: any) =>
+    !i.paid && !i.parent_installment_id && !i.is_balance && Number(i.amount || 0) > 0
+  )
+  const findExactUnlinkedMatch = (inst: AgreementInstallmentInput) => {
+    const instDue = inst.due_date || ''
+    return adoptable.find((i: any) =>
+      !adoptedIds.has(i.id) &&
+      Math.abs(Number(i.amount) - Number(inst.amount)) < 0.005 &&
+      String(i.due_date || '') === instDue
+    )
+  }
+
+  for (let idx = 0; idx < input.installments.length; idx++) {
+    const inst = input.installments[idx]
+    const row = {
+      amount: inst.amount,
+      due_date: inst.due_date || null,
+      position: idx + 1,
+      name: `Installment ${idx + 1}`,
+      agreement_id: input.agreementId,
+    }
+    const target = existing[idx] || findExactUnlinkedMatch(inst)
+    if (target) {
+      adoptedIds.add(target.id)
+      const { error } = await supabase
+        .from('installments')
+        .update(row)
+        .eq('id', target.id)
+      if (error) throw new Error('Failed to update billing installment: ' + error.message)
+    } else {
+      const { error } = await supabase
+        .from('installments')
+        .insert({
+          ...row,
+          case_id: input.caseId,
+          automatic_invoice: false,
+          is_down_payment: false,
+        })
+      if (error) throw new Error('Failed to create billing installment: ' + error.message)
+    }
+  }
+
+  const extraIds = existing.slice(input.installments.length).map((i: any) => i.id)
+  if (extraIds.length) {
+    const { error } = await supabase.from('installments').delete().in('id', extraIds)
+    if (error) throw new Error('Failed to remove replaced billing installments: ' + error.message)
+  }
+}
+
 type AgreementTemplateService = { id?: string | null; name: string }
 
 function normalizeServiceName(value: string) {
@@ -201,6 +311,9 @@ export async function generateCaseAgreement(
     const row = await ensureAgreement(supabase, caseId)
     if (row.status === 'signed') return { error: 'Signed agreements cannot be regenerated. Reset the signature first.' }
 
+    const billingBlocker = await agreementBillingSyncBlocker(supabase, row.id)
+    if (billingBlocker) return { error: billingBlocker }
+
     const { error } = await supabase
       .from('case_agreements')
       .update({
@@ -220,13 +333,25 @@ export async function generateCaseAgreement(
       .eq('id', row.id)
     if (error) return { error: error.message }
 
+    try {
+      await syncAgreementBilling(supabase, {
+        caseId,
+        agreementId: row.id,
+        totalFee,
+        installments,
+      })
+    } catch (billingError: any) {
+      return { error: `Agreement generated, but billing sync failed: ${billingError.message || 'unknown error'}` }
+    }
+
     await logAgreementToPresale(
       supabase,
       caseId,
-      `Service agreement generated for ${service.name} — final fee ${totalFee.toFixed(2)} PLN${discounts.length ? ` after ${discounts.length} discount${discounts.length === 1 ? '' : 's'}` : ''}${installments.length ? `, ${installments.length} installment${installments.length === 1 ? '' : 's'}` : ''}`
+      `Service agreement generated for ${service.name} — final fee ${totalFee.toFixed(2)} PLN${discounts.length ? ` after ${discounts.length} discount${discounts.length === 1 ? '' : 's'}` : ''}${installments.length ? `, ${installments.length} installment${installments.length === 1 ? '' : 's'}` : ''}; billing total and installment schedule synced`
     )
     revalidatePath(`/cases/${caseId}`)
     revalidatePath(`/cases/${caseId}/agreement`)
+    revalidatePath(`/cases/${caseId}/billing`)
     return { success: true }
   } catch (e: any) {
     return { error: e.message || 'Failed to generate agreement' }

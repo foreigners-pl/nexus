@@ -98,6 +98,7 @@ export interface Installment {
   updated_at: string
   parent_installment_id?: string  // For refunds: references original installment
   refund_reason?: string          // Reason for refund
+  agreement_id?: string           // Set when generated from a service agreement
 }
 
 export interface CaseAttachment {
