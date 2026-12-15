@@ -61,15 +61,19 @@ export function AgreementHtmlDocument({
 
       <div dangerouslySetInnerHTML={{ __html: html }} />
 
-      {signatureData && (
-        <div className="client-signature-block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={signatureData} alt="Client signature" />
-          <div className="signature-line" />
-          <div className="signature-caption">Podpis Klienta / Client signature</div>
-          {acceptance?.signerName && <div className="signature-name">{acceptance.signerName}</div>}
-        </div>
-      )}
+      <div className="client-signature-block">
+        {signatureData ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={signatureData} alt="Client signature" />
+          </>
+        ) : (
+          <div className="signature-empty" aria-hidden="true" />
+        )}
+        <div className="signature-line" />
+        <div className="signature-caption">Podpis Klienta / Client signature</div>
+        {signatureData && acceptance?.signerName && <div className="signature-name">{acceptance.signerName}</div>}
+      </div>
 
       {showAcceptance && acceptance && (
         <div className="acceptance-record">
@@ -244,7 +248,8 @@ export function AgreementHtmlDocument({
           text-align: center;
           break-inside: avoid;
         }
-        .client-signature-block img {
+        .client-signature-block img,
+        .client-signature-block .signature-empty {
           display: block;
           width: 205px;
           height: 64px;
