@@ -2,7 +2,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { AgreementHtmlDocument } from '@/components/AgreementHtmlDocument'
-import { renderAgreementHtml, type AgreementInstallmentInput } from '@/lib/agreement-template'
+import { renderAgreementHtml, type AgreementDiscountInput, type AgreementInstallmentInput } from '@/lib/agreement-template'
 import { PrintTrigger } from '@/app/print/installment/[installmentId]/PrintTrigger'
 import { PrintButton } from './PrintButton'
 
@@ -16,6 +16,13 @@ function installments(value: unknown): AgreementInstallmentInput[] {
   return value
     .map((v: any) => ({ amount: Number(v.amount), due_date: v.due_date || null }))
     .filter(v => Number.isFinite(v.amount) && v.amount > 0)
+}
+
+function discounts(value: unknown): AgreementDiscountInput[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((v: any) => ({ amount: Number(v.amount), reason: String(v.reason || '').trim() }))
+    .filter(v => Number.isFinite(v.amount) && v.amount > 0 && v.reason)
 }
 
 export default async function PrintAgreement({ params, searchParams }: PrintAgreementProps) {
@@ -38,6 +45,8 @@ export default async function PrintAgreement({ params, searchParams }: PrintAgre
     : renderAgreementHtml(agreement.template_html, {
         serviceName: agreement.service_name,
         totalFee: agreement.total_fee == null ? null : Number(agreement.total_fee),
+        baseFee: agreement.base_fee == null ? null : Number(agreement.base_fee),
+        discounts: discounts(agreement.discounts),
         installments: installments(agreement.installments),
         clientName: agreement.signer_name,
         clientBirthDate: agreement.client_birth_date,

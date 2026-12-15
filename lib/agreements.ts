@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { PDFDocument, rgb } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { DEJAVU_SANS_BASE64 } from '@/lib/pdf-font'
-import { renderAgreementHtml, type AgreementInstallmentInput } from '@/lib/agreement-template'
+import { renderAgreementHtml, type AgreementDiscountInput, type AgreementInstallmentInput } from '@/lib/agreement-template'
 import { buildAgreementPdf } from '@/lib/agreement-pdf'
 
 type AdminClient = ReturnType<typeof createAdminClient>
@@ -45,11 +45,20 @@ function parseInstallments(value: unknown): AgreementInstallmentInput[] {
     .filter(v => Number.isFinite(v.amount) && v.amount > 0)
 }
 
+function parseDiscounts(value: unknown): AgreementDiscountInput[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((v: any) => ({ amount: Number(v.amount), reason: String(v.reason || '').trim() }))
+    .filter(v => Number.isFinite(v.amount) && v.amount > 0 && v.reason)
+}
+
 export function renderStoredAgreement(agreement: any, overrides: Partial<AgreementClientFields> = {}) {
   if (!agreement?.template_html) return null
   return renderAgreementHtml(agreement.template_html, {
     serviceName: agreement.service_name,
     totalFee: agreement.total_fee == null ? null : Number(agreement.total_fee),
+    baseFee: agreement.base_fee == null ? null : Number(agreement.base_fee),
+    discounts: parseDiscounts(agreement.discounts),
     installments: parseInstallments(agreement.installments),
     clientName: overrides.name ?? agreement.signer_name,
     clientBirthDate: overrides.birthDate ?? agreement.client_birth_date,
@@ -165,6 +174,8 @@ export async function fetchSigningData(token: string) {
     generation: {
       serviceName: agreement.service_name || serviceName,
       totalFee: agreement.total_fee == null ? totalPrice : Number(agreement.total_fee),
+      baseFee: agreement.base_fee == null ? (agreement.total_fee == null ? totalPrice : Number(agreement.total_fee)) : Number(agreement.base_fee),
+      discounts: parseDiscounts(agreement.discounts),
       installments: parseInstallments(agreement.installments),
     },
     prefill,
@@ -257,6 +268,8 @@ export async function signAgreement(
     ? renderAgreementHtml(agreement.template_html, {
         serviceName: agreement.service_name,
         totalFee: agreement.total_fee == null ? null : Number(agreement.total_fee),
+        baseFee: agreement.base_fee == null ? null : Number(agreement.base_fee),
+        discounts: parseDiscounts(agreement.discounts),
         installments: parseInstallments(agreement.installments),
         clientName: name,
         clientBirthDate: fields.birthDate,

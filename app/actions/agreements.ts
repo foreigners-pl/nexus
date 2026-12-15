@@ -11,7 +11,7 @@ import {
   signAgreement,
   logAgreementToPresale,
 } from '@/lib/agreements'
-import { defaultTemplateForService, sanitizeAgreementTemplate, type AgreementInstallmentInput } from '@/lib/agreement-template'
+import { defaultTemplateForService, sanitizeAgreementTemplate, type AgreementDiscountInput, type AgreementInstallmentInput } from '@/lib/agreement-template'
 
 const FROM_ADDRESS = 'Foreigners.pl <noreply@foreigners.pl>'
 
@@ -59,6 +59,16 @@ function cleanInstallments(input: AgreementInstallmentInput[]) {
       due_date: i.due_date || null,
     }))
     .filter(i => Number.isFinite(i.amount) && i.amount > 0)
+}
+
+function cleanDiscounts(input: AgreementDiscountInput[]) {
+  return (input || [])
+    .slice(0, 10)
+    .map(d => ({
+      amount: Math.round(Number(d.amount) * 100) / 100,
+      reason: (d.reason || '').trim(),
+    }))
+    .filter(d => d.amount > 0 || d.reason)
 }
 
 type AgreementTemplateService = { id?: string | null; name: string }
@@ -162,7 +172,8 @@ export async function generateCaseAgreement(
   caseId: string,
   input: {
     serviceName: string
-    totalFee: number
+    baseFee: number
+    discounts: AgreementDiscountInput[]
     installments: AgreementInstallmentInput[]
   }
 ) {
@@ -181,8 +192,14 @@ export async function generateCaseAgreement(
     return { error: e.message || 'Enter a service name' }
   }
 
-  const totalFee = Math.round(Number(input.totalFee) * 100) / 100
-  if (!Number.isFinite(totalFee) || totalFee <= 0) return { error: 'Enter a valid total fee' }
+  const baseFee = Math.round(Number(input.baseFee) * 100) / 100
+  if (!Number.isFinite(baseFee) || baseFee <= 0) return { error: 'Enter a valid base fee' }
+  const discounts = cleanDiscounts(input.discounts || [])
+  if (discounts.some(d => !Number.isFinite(d.amount) || d.amount <= 0)) return { error: 'Every discount needs an amount' }
+  if (discounts.some(d => !d.reason)) return { error: 'Every discount needs a reason' }
+  const discountTotal = Math.round(discounts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100
+  if (discountTotal > baseFee) return { error: 'Discounts cannot exceed the base fee' }
+  const totalFee = Math.round((baseFee - discountTotal) * 100) / 100
   const installments = cleanInstallments(input.installments || [])
 
   try {
@@ -197,6 +214,8 @@ export async function generateCaseAgreement(
         template_html: template.html,
         service_id: service.id,
         service_name: service.name,
+        base_fee: baseFee,
+        discounts,
         total_fee: totalFee,
         installments,
         generated_at: new Date().toISOString(),
@@ -210,7 +229,7 @@ export async function generateCaseAgreement(
     await logAgreementToPresale(
       supabase,
       caseId,
-      `Service agreement generated for ${service.name} — total fee ${totalFee.toFixed(2)} PLN${installments.length ? `, ${installments.length} installment${installments.length === 1 ? '' : 's'}` : ''}`
+      `Service agreement generated for ${service.name} — final fee ${totalFee.toFixed(2)} PLN${discounts.length ? ` after ${discounts.length} discount${discounts.length === 1 ? '' : 's'}` : ''}${installments.length ? `, ${installments.length} installment${installments.length === 1 ? '' : 's'}` : ''}`
     )
     revalidatePath(`/cases/${caseId}`)
     revalidatePath(`/cases/${caseId}/agreement`)

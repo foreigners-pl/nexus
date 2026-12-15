@@ -3,9 +3,16 @@ export interface AgreementInstallmentInput {
   due_date?: string | null
 }
 
+export interface AgreementDiscountInput {
+  amount: number
+  reason: string
+}
+
 export interface AgreementRenderData {
   serviceName?: string | null
   totalFee?: number | null
+  baseFee?: number | null
+  discounts?: AgreementDiscountInput[] | null
   installments?: AgreementInstallmentInput[] | null
   clientName?: string | null
   clientBirthDate?: string | null
@@ -83,6 +90,28 @@ function installmentRows(installments: AgreementInstallmentInput[] | null | unde
     : '<div class="installment-line">payable in one payment according to the invoice.</div>'
 }
 
+function feeBreakdown(
+  baseFee: number,
+  discounts: AgreementDiscountInput[],
+  finalFee: number,
+  locale: 'pl' | 'en'
+) {
+  const rows: string[] = []
+  rows.push(`<div class="fee-line"><span>${locale === 'pl' ? 'Wynagrodzenie podstawowe brutto' : 'Base gross fee'}:</span> <strong>${money(baseFee, locale)} PLN</strong></div>`)
+
+  if (discounts.length) {
+    for (const discount of discounts) {
+      const label = locale === 'pl' ? 'Rabat' : 'Discount'
+      rows.push(`<div class="fee-line discount-line"><span>${label} — ${escapeHtml(discount.reason)}:</span> <strong>−${money(discount.amount, locale)} PLN</strong></div>`)
+    }
+  } else {
+    rows.push(`<div class="fee-line discount-line"><span>${locale === 'pl' ? 'Rabaty' : 'Discounts'}:</span> <strong>${locale === 'pl' ? 'brak' : 'none'}</strong></div>`)
+  }
+
+  rows.push(`<div class="fee-line fee-final"><span>${locale === 'pl' ? 'Wynagrodzenie końcowe brutto' : 'Final gross fee'}:</span> <strong>${money(finalFee, locale)} PLN</strong></div>`)
+  return `<div class="fee-breakdown">${rows.join('')}</div>`
+}
+
 /** Staff-authored HTML is trusted, but strip active content before rendering it publicly. */
 export function sanitizeAgreementTemplate(html: string) {
   return html
@@ -94,16 +123,30 @@ export function sanitizeAgreementTemplate(html: string) {
 
 /** Substitutes contract variables. Client-supplied values are always escaped. */
 export function renderAgreementHtml(templateHtml: string, data: AgreementRenderData) {
-  const totalFee = Number(data.totalFee || 0)
-  const isTrcTakeover = (data.serviceName || '').toLowerCase().includes('trc takeover')
-  const consultationCredit = isTrcTakeover ? 349 : 0
-  const balanceDue = Math.max(0, totalFee - consultationCredit)
+  const discounts = (data.discounts || [])
+    .map(d => ({ amount: Math.round(Number(d.amount) * 100) / 100, reason: (d.reason || '').trim() }))
+    .filter(d => Number.isFinite(d.amount) && d.amount > 0 && d.reason)
+  const discountTotal = discounts.reduce((sum, d) => sum + d.amount, 0)
+  const storedFinalFee = data.totalFee == null ? null : Math.round(Number(data.totalFee) * 100) / 100
+  const finalFee = storedFinalFee != null
+    ? storedFinalFee
+    : Math.max(0, Math.round((Number(data.baseFee || 0) - discountTotal) * 100) / 100)
+  const baseFee = data.baseFee == null
+    ? Math.round((finalFee + discountTotal) * 100) / 100
+    : Math.round(Number(data.baseFee) * 100) / 100
+  const balanceDue = finalFee
 
   const values: Record<string, string> = {
     service_name: blank(data.serviceName, 24),
     service_name_text: escapeHtml(data.serviceName || 'Selected service'),
-    total_fee_pl: money(totalFee, 'pl'),
-    total_fee_en: money(totalFee, 'en'),
+    total_fee_pl: money(finalFee, 'pl'),
+    total_fee_en: money(finalFee, 'en'),
+    base_fee_pl: money(baseFee, 'pl'),
+    base_fee_en: money(baseFee, 'en'),
+    final_fee_pl: money(finalFee, 'pl'),
+    final_fee_en: money(finalFee, 'en'),
+    fee_breakdown_pl: feeBreakdown(baseFee, discounts, finalFee, 'pl'),
+    fee_breakdown_en: feeBreakdown(baseFee, discounts, finalFee, 'en'),
     balance_due_pl: money(balanceDue, 'pl'),
     balance_due_en: money(balanceDue, 'en'),
     installments_pl: installmentRows(data.installments, 'pl'),
@@ -202,14 +245,18 @@ export const TRC_TAKEOVER_TEMPLATE_HTML = `
 <li>Usługi dodatkowe (ceny brutto): złożenie dodatkowych dokumentów – 199,00 PLN; przeniesienie do innego województwa – 399,00 PLN; osobista wizyta przedstawiciela w urzędzie – 799,00 PLN + koszty; dodatkowa konsultacja – 199,00 PLN; procedura skargowa – 2 599,00 PLN. Wymagają odrębnej akceptacji Klienta.</li>
 <li>All Inclusive obejmuje wszystkie etapy podstawowe, złożenie 3 dodatkowych dokumentów, ewentualne jedno przeniesienie sprawy, 2 wizyty przedstawiciela w urzędzie oraz 3 dodatkowe konsultacje. Skarga nie jest objęta tym pakietem.</li>
 <li>Opłaty urzędowe i koszty zewnętrzne, w tym koszty podróży i pobytu przy wizytach, ponosi Klient po uprzednim poinformowaniu o ich przewidywanej wysokości.</li>
-<li>W przypadku pakietu TRC Takeover od wynagrodzenia brutto w wysokości {{total_fee_pl}} PLN odlicza się pełną wartość konsultacji, tj. 349,00 PLN, obejmującą 249,00 PLN faktycznie zapłacone przez Klienta oraz 100,00 PLN rabatu udzielonego z uwagi na udział dwóch klientów w konsultacji. Do zapłaty pozostaje {{balance_due_pl}} PLN brutto, w ratach:</li>
+<li>Wynagrodzenie brutto za wybrany pakiet przedstawia się następująco:</li>
+</ol>{{fee_breakdown_pl}}<ol start="6">
+<li>Kwotę końcową {{final_fee_pl}} PLN brutto należy uiścić w ratach:</li>
 </ol>{{installments_pl}}</td><td><h2>§ 3. Fee and payment</h2>
 <ol>
 <li>Gross fee for the selected package: TRC Takeover – PLN 2,299.00; TRC Takeover + complaint – PLN 3,600.00; All Inclusive – PLN 6,399.00. Payment follows the invoice and agreed payment method.</li>
 <li>Optional services (gross prices): additional document submission – PLN 199.00; transfer to another voivodeship – PLN 399.00; representative’s in-person office visit – PLN 799.00 + costs; additional consultation – PLN 199.00; complaint procedure – PLN 2,599.00. Separate Client approval is required.</li>
 <li>All Inclusive covers all mandatory stages, submission of 3 additional documents, one potential case transfer, 2 representative’s office visits and 3 additional consultations. Complaints are not included in this package.</li>
 <li>Official fees and external costs, including travel and accommodation for visits, are borne by the Client after being informed of their expected amount.</li>
-<li>For the TRC Takeover package, the full standard consultation fee of PLN 349.00 is deducted from the gross fee of PLN {{total_fee_en}}, comprising PLN 249.00 actually paid by the Client and a PLN 100.00 discount granted because two clients participated in the consultation. The outstanding gross amount of PLN {{balance_due_en}} is payable in installments:</li>
+<li>The gross fee for the selected package is as follows:</li>
+</ol>{{fee_breakdown_en}}<ol start="6">
+<li>The final gross amount of PLN {{final_fee_en}} is payable in installments:</li>
 </ol>{{installments_en}}</td></tr>
 <tr><td><h2>§ 4. Brak gwarancji wyniku</h2>
 <ol>
@@ -277,7 +324,7 @@ export const GENERIC_SERVICE_TEMPLATE_HTML = `
 <tr><td>Imię i nazwisko: {{client_name}}<br>Data urodzenia: {{client_birth_date}} Obywatelstwo: {{client_nationality}}<br>Adres: {{client_address}}<br>E-mail: {{client_email}}, dalej „Klient”.</td><td>Full name: {{client_name}}<br>Date of birth: {{client_birth_date}} Nationality: {{client_nationality}}<br>Address: {{client_address}}<br>Email: {{client_email}}, the “Client”.</td></tr>
 <tr class="case-rows"><td>Usługa: {{service_name}}.<br>Cel pobytu / sprawy: {{purpose_of_residence}}.<br>Numer sprawy: {{case_number}}.<br>Organ: {{authority}}.<br>Wybrany pakiet: {{selected_package}}.</td><td>Service: {{service_name}}.<br>Purpose of residence / case: {{purpose_of_residence}}.<br>Case number: {{case_number}}.<br>Authority: {{authority}}.<br>Selected package: {{selected_package}}.</td></tr>
 <tr><td><h2>§ 1. Przedmiot i zakres usługi</h2><ol><li>Usługodawca świadczy usługę: {{service_name}}. Zakres czynności zostanie potwierdzony w korespondencji lub panelu sprawy i wykonany z należytą starannością.</li><li>Usługa ma charakter doradczy, organizacyjny i administracyjny. Usługodawca nie gwarantuje decyzji organu, wydania dokumentu ani określonego terminu.</li><li>Klient przekazuje prawdziwe i kompletne informacje oraz dokumenty, współpracuje i stawia się osobiście, gdy jest to wymagane.</li></ol></td><td><h2>§ 1. Subject and scope of the service</h2><ol><li>The Service Provider will provide the service: {{service_name}}. The scope of work will be confirmed in correspondence or the case panel and performed with due care.</li><li>The service is advisory, organizational and administrative. The Service Provider does not guarantee an authority’s decision, issuance of a document, or a particular processing time.</li><li>The Client supplies truthful and complete information and documents, cooperates, and appears in person where required.</li></ol></td></tr>
-<tr><td><h2>§ 2. Wynagrodzenie i płatności</h2><ol><li>Wynagrodzenie brutto za usługę wynosi {{total_fee_pl}} PLN. Płatność zgodnie z fakturą i uzgodnioną metodą płatności.</li><li>Do zapłaty pozostaje {{balance_due_pl}} PLN brutto, zgodnie z harmonogramem:</li></ol>{{installments_pl}}<ol start="3"><li>Opłaty urzędowe, tłumaczenia i koszty zewnętrzne nie są wliczone, chyba że strony uzgodniły inaczej w formie dokumentowej.</li></ol></td><td><h2>§ 2. Fee and payment</h2><ol><li>The gross fee for the service is PLN {{total_fee_en}}. Payment follows the invoice and agreed payment method.</li><li>The outstanding gross amount of PLN {{balance_due_en}} is payable according to this schedule:</li></ol>{{installments_en}}<ol start="3"><li>Official fees, translations and external costs are excluded unless the parties agree otherwise in documentary form.</li></ol></td></tr>
+<tr><td><h2>§ 2. Wynagrodzenie i płatności</h2><ol><li>Wynagrodzenie brutto za usługę przedstawia się następująco:</li></ol>{{fee_breakdown_pl}}<ol start="2"><li>Kwotę końcową {{final_fee_pl}} PLN brutto należy uiścić zgodnie z harmonogramem:</li></ol>{{installments_pl}}<ol start="3"><li>Opłaty urzędowe, tłumaczenia i koszty zewnętrzne nie są wliczone, chyba że strony uzgodniły inaczej w formie dokumentowej.</li></ol></td><td><h2>§ 2. Fee and payment</h2><ol><li>The gross fee for the service is as follows:</li></ol>{{fee_breakdown_en}}<ol start="2"><li>The final gross amount of PLN {{final_fee_en}} is payable according to this schedule:</li></ol>{{installments_en}}<ol start="3"><li>Official fees, translations and external costs are excluded unless the parties agree otherwise in documentary form.</li></ol></td></tr>
 <tr><td><h2>§ 3. Poufność i dane osobowe</h2><ol><li>Strony zachowują poufność informacji uzyskanych w związku z Umową, z wyjątkiem ujawnienia wymaganego prawem lub niezbędnego do wykonania usługi.</li><li>Administratorem danych osobowych Klienta jest FOREIGNERS.PL sp. z o.o. Dane będą przetwarzane w celu zawarcia i wykonania Umowy, obsługi sprawy oraz wypełnienia obowiązków prawnych. Kontakt w sprawach danych: {{data_protection_contact}}.</li></ol></td><td><h2>§ 3. Confidentiality and personal data</h2><ol><li>The parties will keep confidential information obtained in connection with this Agreement, except where disclosure is required by law or necessary to perform the service.</li><li>FOREIGNERS.PL sp. z o.o. is the controller of the Client’s personal data. The data will be processed to conclude and perform this Agreement, handle the case, and comply with legal obligations. Data-protection contact: {{data_protection_contact}}.</li></ol></td></tr>
 <tr><td><h2>§ 4. Akceptacja elektroniczna i postanowienia końcowe</h2><ol><li>Klient zawiera Umowę przez kliknięcie przycisku „Akceptuję” w systemie elektronicznym. Zapis systemu obejmujący datę, godzinę i identyfikację Klienta stanowi potwierdzenie akceptacji.</li><li>W sprawach nieuregulowanych stosuje się prawo polskie. W razie rozbieżności między wersjami językowymi rozstrzygająca jest wersja polska.</li><li>Umowę sporządzono w wersji polskiej i angielskiej w jednym elektronicznym dokumencie. Usługodawca udostępni Klientowi kopię Umowy na trwałym nośniku.</li></ol></td><td><h2>§ 4. Electronic acceptance and final provisions</h2><ol><li>The Client accepts this Agreement by clicking the “I agree” button in the electronic system. The system record of the date, time and Client identification is the acceptance record.</li><li>Matters not covered are governed by Polish law. If the language versions differ, the Polish version prevails.</li><li>This Agreement is made in Polish and English in a single electronic document. The Service Provider will provide the Client with a copy on a durable medium.</li></ol></td></tr>
 <tr class="footer-row"><td>FOREIGNERS.PL sp. z o.o.</td><td>Service agreement – {{service_name_text}}</td></tr>

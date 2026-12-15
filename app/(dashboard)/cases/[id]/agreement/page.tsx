@@ -15,7 +15,7 @@ import {
 } from '@/app/actions/agreements'
 import { logAgreementDownload } from '@/app/actions/workflow'
 import { Button } from '@/components/ui/Button'
-import { type AgreementInstallmentInput } from '@/lib/agreement-template'
+import { type AgreementDiscountInput, type AgreementInstallmentInput } from '@/lib/agreement-template'
 import { Check, Clock, Download, ExternalLink, Eye, FilePenLine, Link2, PenLine, Plus, Printer, Send, Trash2 } from 'lucide-react'
 
 interface AgreementPageProps {
@@ -28,6 +28,13 @@ function asInstallments(value: unknown): AgreementInstallmentInput[] {
   if (!Array.isArray(value)) return []
   return value
     .map((v: any) => ({ amount: Number(v.amount), due_date: v.due_date || '' }))
+    .filter(v => Number.isFinite(v.amount) && v.amount > 0)
+}
+
+function asDiscounts(value: unknown): AgreementDiscountInput[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((v: any) => ({ amount: Number(v.amount), reason: String(v.reason || '') }))
     .filter(v => Number.isFinite(v.amount) && v.amount > 0)
 }
 
@@ -45,9 +52,14 @@ function initials(ws: Workspace) {
     || fallbackService?.name
     || ''
   const service = (ws.services as any[] || []).find(s => sameName(s.name, serviceName))
-  const totalFee = agreement?.total_fee != null
-    ? Number(agreement.total_fee)
-    : Number(ws.case?.total_price ?? migratedCaseService?.custom_price ?? migratedCaseService?.services?.gross_price ?? service?.gross_price ?? 0)
+  const discounts = asDiscounts(agreement?.discounts)
+  const discountTotal = discounts.reduce((sum, d) => sum + Number(d.amount || 0), 0)
+  const fallbackFee = Number(ws.case?.total_price ?? migratedCaseService?.custom_price ?? migratedCaseService?.services?.gross_price ?? service?.gross_price ?? 0)
+  const baseFee = agreement?.base_fee != null
+    ? Number(agreement.base_fee)
+    : agreement?.total_fee != null
+      ? Number(agreement.total_fee) + discountTotal
+      : fallbackFee
 
   const storedInstallments = asInstallments(agreement?.installments)
   const installments = storedInstallments.length
@@ -58,8 +70,9 @@ function initials(ws: Workspace) {
 
   return {
     serviceName,
-    totalFee,
-    installments: installments.length ? installments : [{ amount: totalFee || 0, due_date: '' }],
+    baseFee,
+    discounts,
+    installments: installments.length ? installments : [{ amount: baseFee - discountTotal || baseFee || 0, due_date: '' }],
   }
 }
 
@@ -67,7 +80,8 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const { id: caseId } = use(params)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [serviceName, setServiceName] = useState('')
-  const [totalFee, setTotalFee] = useState(0)
+  const [baseFee, setBaseFee] = useState(0)
+  const [discounts, setDiscounts] = useState<AgreementDiscountInput[]>([])
   const [installments, setInstallments] = useState<AgreementInstallmentInput[]>([])
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
@@ -91,7 +105,8 @@ export default function AgreementPage({ params }: AgreementPageProps) {
       setWorkspace(ws)
       const init = initials(ws)
       setServiceName(init.serviceName)
-      setTotalFee(init.totalFee)
+      setBaseFee(init.baseFee)
+      setDiscounts(init.discounts)
       setInstallments(init.installments)
       setLoading(false)
       getAgreementDocumentUrl(caseId).then(r => { if ('url' in r) setDocUrl(r.url ?? null) })
@@ -107,10 +122,15 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const generated = !!agreement?.template_html
   const canSend = generated || !!agreement?.custom_document_path
   const printPath = agreement?.id ? `/print/agreement/${agreement.id}` : null
-  const serviceOptions = Array.from(new Set(((workspace?.services as any[]) || []).map(s => s.name).filter(Boolean))) as string[]
+  const discountTotal = Math.round(discounts.reduce((sum, d) => sum + (Number(d.amount) || 0), 0) * 100) / 100
+  const finalFee = Math.max(0, Math.round((baseFee - discountTotal) * 100) / 100)
 
   const updateInstallment = (idx: number, patch: Partial<AgreementInstallmentInput>) => {
     setInstallments(rows => rows.map((r, i) => i === idx ? { ...r, ...patch } : r))
+  }
+
+  const updateDiscount = (idx: number, patch: Partial<AgreementDiscountInput>) => {
+    setDiscounts(rows => rows.map((r, i) => i === idx ? { ...r, ...patch } : r))
   }
 
   const generate = async () => {
@@ -118,7 +138,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
     setNotice(null)
     if (!serviceName.trim()) return setError('Enter a service first')
     setGenerating(true)
-    const res = await generateCaseAgreement(caseId, { serviceName, totalFee, installments })
+    const res = await generateCaseAgreement(caseId, { serviceName, baseFee, discounts, installments })
     setGenerating(false)
     if (res.error) setError(res.error)
     else {
@@ -201,27 +221,75 @@ export default function AgreementPage({ params }: AgreementPageProps) {
               const next = e.target.value
               setServiceName(next)
               const svc = ((workspace.services as any[]) || []).find(s => sameName(s.name, next))
-              if (!agreement?.template_html && svc?.gross_price && !totalFee) setTotalFee(Number(svc.gross_price))
+              if (!agreement?.template_html && svc?.gross_price && !baseFee) setBaseFee(Number(svc.gross_price))
             }}
             disabled={signed}
-            list="agreement-service-options"
-            placeholder="Write the service name…"
+            placeholder="Type any service name…"
             className="w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none mb-3"
           />
-          <datalist id="agreement-service-options">
-            {serviceOptions.map(name => <option key={name} value={name} />)}
-          </datalist>
 
-          <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Total fee (gross PLN)</label>
+          <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Base fee (gross PLN)</label>
           <input
             type="number"
             min="0"
             step="0.01"
-            value={totalFee || ''}
-            onChange={e => setTotalFee(Number(e.target.value))}
+            value={baseFee || ''}
+            onChange={e => setBaseFee(Number(e.target.value))}
             disabled={signed}
             className="w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none mb-3"
           />
+
+          <div className="flex items-center justify-between mb-2">
+            <label className="text-xs font-medium text-[hsl(var(--color-text-secondary))]">Discounts</label>
+            {!signed && (
+              <button
+                className="text-xs text-[hsl(var(--color-primary))] inline-flex items-center gap-1"
+                onClick={() => setDiscounts(rows => [...rows, { amount: 0, reason: '' }])}
+              >
+                <Plus className="w-3 h-3" /> Add
+              </button>
+            )}
+          </div>
+          <div className="space-y-2 mb-3">
+            {discounts.length === 0 && (
+              <p className="text-[11px] text-[hsl(var(--color-text-muted))]">No discounts</p>
+            )}
+            {discounts.map((discount, idx) => (
+              <div key={idx} className="grid grid-cols-[1fr_112px_32px] gap-2">
+                <input
+                  placeholder="Reason"
+                  value={discount.reason}
+                  disabled={signed}
+                  onChange={e => updateDiscount(idx, { reason: e.target.value })}
+                  className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Amount"
+                  value={discount.amount || ''}
+                  disabled={signed}
+                  onChange={e => updateDiscount(idx, { amount: Number(e.target.value) })}
+                  className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
+                />
+                {!signed ? (
+                  <button
+                    className="text-[hsl(var(--color-text-muted))] hover:text-red-400"
+                    onClick={() => setDiscounts(rows => rows.filter((_, i) => i !== idx))}
+                    title="Remove discount"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                ) : <span />}
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2.5 mb-4 flex items-center justify-between">
+            <span className="text-xs font-medium text-[hsl(var(--color-text-secondary))]">Final fee after discounts</span>
+            <span className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">{finalFee.toFixed(2)} PLN</span>
+          </div>
 
           <div className="flex items-center justify-between mb-2">
             <label className="text-xs font-medium text-[hsl(var(--color-text-secondary))]">Installments</label>
@@ -431,7 +499,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
               <div>
                 <h2 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Edit template HTML — {serviceName}</h2>
                 <p className="text-xs text-[hsl(var(--color-text-secondary))] mt-1">
-                  Placeholders: {'{{client_name}}'}, {'{{total_fee_pl}}'}, {'{{installments_pl}}'}, {'{{purpose_of_residence}}'}, {'{{case_number}}'}, {'{{authority}}'}, {'{{selected_package}}'} and the matching English tokens.
+                  Placeholders: {'{{client_name}}'}, {'{{fee_breakdown_pl}}'}, {'{{installments_pl}}'}, {'{{purpose_of_residence}}'}, {'{{case_number}}'}, {'{{authority}}'}, {'{{selected_package}}'} and the matching English tokens.
                 </p>
               </div>
               <button className="text-sm text-[hsl(var(--color-text-secondary))]" onClick={() => setEditorOpen(false)}>Close</button>

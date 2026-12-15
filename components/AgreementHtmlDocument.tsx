@@ -97,6 +97,25 @@ export function AgreementHtmlDocument({
         .agreement-contract .blank { color: #6b7280; letter-spacing: -1px; }
         .agreement-contract .filled { font-weight: 600; }
         .agreement-contract .installment-line { margin: 2px 0 3px 19px; }
+        .agreement-contract .fee-breakdown {
+          margin: 4px 0 9px 19px;
+          padding: 6px 8px;
+          border-left: 2px solid #d1d5db;
+        }
+        .agreement-contract .fee-line {
+          display: flex;
+          justify-content: space-between;
+          gap: 10px;
+          margin: 2px 0;
+        }
+        .agreement-contract .fee-line strong { white-space: nowrap; }
+        .agreement-contract .discount-line { color: #374151; }
+        .agreement-contract .fee-final {
+          border-top: 1px solid #9ca3af;
+          margin-top: 5px;
+          padding-top: 5px;
+          font-weight: 700;
+        }
         .agreement-contract .footer-row td {
           border-top: 1px solid #999;
           padding-top: 8px;

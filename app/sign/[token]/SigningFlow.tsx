@@ -42,6 +42,8 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
     ? renderAgreementHtml(data.templateHtml!, {
         serviceName: data.generation?.serviceName || data.serviceName,
         totalFee: data.generation?.totalFee ?? data.totalPrice,
+        baseFee: data.generation?.baseFee ?? data.generation?.totalFee ?? data.totalPrice,
+        discounts: data.generation?.discounts || [],
         installments: data.generation?.installments || [],
         clientName: name,
         clientBirthDate: birthDate,
