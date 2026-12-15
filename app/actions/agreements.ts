@@ -15,9 +15,15 @@ import { defaultTemplateForService, sanitizeAgreementTemplate, type AgreementIns
 
 const FROM_ADDRESS = 'Foreigners.pl <noreply@foreigners.pl>'
 
-/** Public site hosting the signing page. */
-function agreementBaseUrl() {
-  return process.env.AGREEMENT_BASE_URL || 'https://foreigners.pl'
+/** Public origin hosting the signing page. Defaults to the host the staff member is using. */
+async function agreementBaseUrl() {
+  const configured = process.env.AGREEMENT_BASE_URL
+  if (configured) return configured
+  const h = await headers()
+  const host = h.get('x-forwarded-host') || h.get('host')
+  if (!host) return 'https://foreigners.pl'
+  const proto = h.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https')
+  return `${proto}://${host}`
 }
 
 /** Get-or-create the agreement row for a case (authed staff side). */
@@ -55,20 +61,52 @@ function cleanInstallments(input: AgreementInstallmentInput[]) {
     .filter(i => Number.isFinite(i.amount) && i.amount > 0)
 }
 
-async function ensureTemplateForService(supabase: Awaited<ReturnType<typeof createClient>>, service: { id: string; name: string }) {
-  const { data: existing } = await supabase
+type AgreementTemplateService = { id?: string | null; name: string }
+
+function normalizeServiceName(value: string) {
+  return value.trim().replace(/\s+/g, ' ')
+}
+
+async function resolveTemplateService(supabase: Awaited<ReturnType<typeof createClient>>, input: string): Promise<AgreementTemplateService> {
+  const serviceName = normalizeServiceName(input || '')
+  if (serviceName.length < 2) throw new Error('Enter a service name')
+  if (serviceName.length > 140) throw new Error('Service name is too long')
+
+  const { data: services } = await supabase.from('services').select('id, name')
+  const matched = (services || []).find((s: any) => normalizeServiceName(s.name || '').toLowerCase() === serviceName.toLowerCase())
+  return matched ? { id: matched.id, name: matched.name } : { id: null, name: serviceName }
+}
+
+async function findTemplateForService(supabase: Awaited<ReturnType<typeof createClient>>, service: AgreementTemplateService) {
+  if (service.id) {
+    const { data } = await supabase
+      .from('agreement_templates')
+      .select('*')
+      .eq('service_id', service.id)
+      .eq('is_active', true)
+      .maybeSingle()
+    return data
+  }
+
+  const { data } = await supabase
     .from('agreement_templates')
     .select('*')
-    .eq('service_id', service.id)
+    .is('service_id', null)
     .eq('is_active', true)
-    .maybeSingle()
+    .limit(100)
+  return (data || []).find((t: any) => (t.service_name || '').toLowerCase() === service.name.toLowerCase()) || null
+}
+
+async function ensureTemplateForService(supabase: Awaited<ReturnType<typeof createClient>>, service: AgreementTemplateService) {
+  const existing = await findTemplateForService(supabase, service)
   if (existing) return existing
 
   const html = defaultTemplateForService(service.name)
   const { data, error } = await supabase
     .from('agreement_templates')
     .insert({
-      service_id: service.id,
+      service_id: service.id || null,
+      service_name: service.name,
       name: `${service.name} service agreement`,
       html,
     })
@@ -77,13 +115,8 @@ async function ensureTemplateForService(supabase: Awaited<ReturnType<typeof crea
 
   if (!error && data) return data
 
-  // Concurrent generation can race the one-template-per-service index.
-  const { data: raced } = await supabase
-    .from('agreement_templates')
-    .select('*')
-    .eq('service_id', service.id)
-    .eq('is_active', true)
-    .maybeSingle()
+  // Concurrent generation can race the one-template-per-service indexes.
+  const raced = await findTemplateForService(supabase, service)
   if (raced) return raced
   throw new Error('Failed to create agreement template')
 }
@@ -128,7 +161,7 @@ export async function getAgreementWorkspace(caseId: string) {
 export async function generateCaseAgreement(
   caseId: string,
   input: {
-    serviceId: string
+    serviceName: string
     totalFee: number
     installments: AgreementInstallmentInput[]
   }
@@ -141,13 +174,12 @@ export async function generateCaseAgreement(
     return { error: 'Not authenticated' as const }
   }
 
-  const { data: service } = await supabase
-    .from('services')
-    .select('id, name, gross_price, migrated')
-    .eq('id', input.serviceId)
-    .single()
-  if (!service) return { error: 'Service not found' }
-  if (!service.migrated) return { error: 'Agreement generation is currently available for migrated services only' }
+  let service: AgreementTemplateService
+  try {
+    service = await resolveTemplateService(supabase, input.serviceName)
+  } catch (e: any) {
+    return { error: e.message || 'Enter a service name' }
+  }
 
   const totalFee = Math.round(Number(input.totalFee) * 100) / 100
   if (!Number.isFinite(totalFee) || totalFee <= 0) return { error: 'Enter a valid total fee' }
@@ -188,15 +220,14 @@ export async function generateCaseAgreement(
   }
 }
 
-/** Loads the editable template for a service, seeding the default when needed. */
-export async function getAgreementTemplate(serviceId: string) {
+/** Loads the editable template for a service name, seeding the default when needed. */
+export async function getAgreementTemplate(serviceName: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' as const }
 
-  const { data: service } = await supabase.from('services').select('id, name').eq('id', serviceId).single()
-  if (!service) return { error: 'Service not found' }
   try {
+    const service = await resolveTemplateService(supabase, serviceName)
     const template = await ensureTemplateForService(supabase, service)
     return { template }
   } catch (e: any) {
@@ -205,14 +236,18 @@ export async function getAgreementTemplate(serviceId: string) {
 }
 
 /** Saves the staff-edited HTML template. Already generated agreements keep their snapshot. */
-export async function saveAgreementTemplate(serviceId: string, html: string) {
+export async function saveAgreementTemplate(serviceName: string, html: string) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' as const }
   if (!html || html.trim().length < 100) return { error: 'Template HTML is too short' }
 
-  const { data: service } = await supabase.from('services').select('id, name').eq('id', serviceId).single()
-  if (!service) return { error: 'Service not found' }
+  let service: AgreementTemplateService
+  try {
+    service = await resolveTemplateService(supabase, serviceName)
+  } catch (e: any) {
+    return { error: e.message || 'Enter a service name' }
+  }
   const clean = sanitizeAgreementTemplate(html)
 
   try {
@@ -252,7 +287,8 @@ export async function getAgreementLink(caseId: string) {
   if (!user) return { error: 'Not authenticated' as const }
 
   const row = await ensureAgreement(supabase, caseId)
-  return { url: `${agreementBaseUrl()}/sign/${row.token}` }
+  if (!row.template_html && !row.custom_document_path) return { error: 'Generate the agreement before copying the link' }
+  return { url: `${await agreementBaseUrl()}/sign/${row.token}` }
 }
 
 /** Emails the signing link to the client via Resend. */
@@ -287,7 +323,7 @@ export async function sendAgreementEmail(caseId: string) {
     || caseRow.custom_service_name
     || 'your service'
 
-  const url = `${agreementBaseUrl()}/sign/${row.token}`
+  const url = `${await agreementBaseUrl()}/sign/${row.token}`
 
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) return { error: 'Email is not configured' }

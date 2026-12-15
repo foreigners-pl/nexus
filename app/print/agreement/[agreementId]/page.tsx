@@ -4,9 +4,11 @@ import { createClient } from '@/lib/supabase/server'
 import { AgreementHtmlDocument } from '@/components/AgreementHtmlDocument'
 import { renderAgreementHtml, type AgreementInstallmentInput } from '@/lib/agreement-template'
 import { PrintTrigger } from '@/app/print/installment/[installmentId]/PrintTrigger'
+import { PrintButton } from './PrintButton'
 
 interface PrintAgreementProps {
   params: Promise<{ agreementId: string }>
+  searchParams: Promise<{ view?: string }>
 }
 
 function installments(value: unknown): AgreementInstallmentInput[] {
@@ -16,8 +18,10 @@ function installments(value: unknown): AgreementInstallmentInput[] {
     .filter(v => Number.isFinite(v.amount) && v.amount > 0)
 }
 
-export default async function PrintAgreement({ params }: PrintAgreementProps) {
+export default async function PrintAgreement({ params, searchParams }: PrintAgreementProps) {
   const { agreementId } = await params
+  const { view } = await searchParams
+  const viewOnly = view === '1'
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
@@ -49,7 +53,15 @@ export default async function PrintAgreement({ params }: PrintAgreementProps) {
 
   return (
     <>
-      <PrintTrigger />
+      {!viewOnly && <PrintTrigger />}
+      {viewOnly && (
+        <div className="print:hidden sticky top-0 z-10 bg-white/95 border-b border-gray-200">
+          <div className="max-w-[1060px] mx-auto px-7 py-3 flex items-center justify-between gap-4">
+            <p className="text-sm text-gray-600">Agreement preview</p>
+            <PrintButton />
+          </div>
+        </div>
+      )}
       <AgreementHtmlDocument
         html={html}
         showAcceptance={agreement.status === 'signed'}
