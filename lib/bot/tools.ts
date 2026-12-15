@@ -209,12 +209,13 @@ export async function runTool(supabase: Supabase, me: BotUser, name: string, arg
       const upcoming = dated.filter((a: any) => new Date(a.due_date).getTime() > today.getTime()).map(row)
       const undated = (data || []).filter((a: any) => !a.due_date).map(row)
 
-      // Neglected = my cases (CSR or legal, past presale, not completed) with
-      // zero open actions — same definition the Actions page uses.
+      // Neglected = cases where I'm the lawyer (assigned_to), past presale,
+      // not completed, with zero open actions — same definition the Actions
+      // page uses. The CSR is never flagged for neglect.
       const { data: myCases } = await supabase
         .from('cases')
         .select('id, case_code, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-        .or(`assigned_to.eq.${me.id},csr_id.eq.${me.id}`)
+        .eq('assigned_to', me.id)
       const eligible = (myCases || []).filter((c: any) =>
         c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
         !(c.status?.name || '').toLowerCase().startsWith('complet'))

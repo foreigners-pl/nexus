@@ -618,10 +618,12 @@ export async function fetchCasesMissingActions() {
   const me = await meId()
   if (!me) return { cases: [] as any[] }
 
+  // Neglected belongs to the lawyer alone: past presale the case is theirs
+  // to drive, so the CSR is never flagged for it — even on their own cases.
   const { data: rows } = await supabase
     .from('cases')
     .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-    .or(`assigned_to.eq.${me},csr_id.eq.${me}`)
+    .eq('assigned_to', me)
 
   const eligible = (rows || []).filter((c: any) =>
     c.step &&

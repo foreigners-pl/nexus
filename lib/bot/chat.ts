@@ -77,7 +77,7 @@ const SYSTEM_PROMPT = `You are the Nexus CRM assistant, chatting inside the CRM 
 The CRM organises work into CASES (identified by a code like C0000582 and a client name). Each case moves through workflow STEPS. Key concepts:
 - Step feed: every step has a chat-like feed of messages and thin event lines.
 - Requests: a user highlights their own message(s) on a step as a formal request to the other party (CSR ↔ legal). The assignee answers; the requester then marks it seen before requesting again. A request waiting over 24h is "late". Board tasks appear in the same queue.
-- Tasks: personal reminders with a due date, set on a case. Late = past due. A case is "neglected" when it has zero open tasks.
+- Tasks: personal reminders with a due date, set on a case. Late = past due. A case is "neglected" when it has zero open tasks — counted only for the assigned lawyer, never the CSR.
 - Notifications: informational alerts (new requests, answers, deadlines) the user receives; they can be marked as read.
 - Eligibility: presale confirmation steps.
 

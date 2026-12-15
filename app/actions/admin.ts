@@ -586,8 +586,9 @@ export async function getUsageOverview(): Promise<{ users: UsageRow[]; canManage
       tag: 'neglected',
       href: `/cases/${c.id}/progress`,
     }
-    for (const uid of [c.csr_id, c.assigned_to].filter(Boolean) as string[]) {
-      ;(neglectedByUser[uid] ??= []).push(item)
+    // Neglect is the lawyer's responsibility — never attributed to the CSR.
+    if (c.assigned_to) {
+      ;(neglectedByUser[c.assigned_to] ??= []).push(item)
     }
   }
 

@@ -156,7 +156,7 @@ export async function getViewAsActionsData(userId: string) {
   const { data: rows } = await supabase
     .from('cases')
     .select('id, case_code, created_at, status:status_id(name), step:case_steps!cases_current_step_id_fkey(name, step_type), clients(first_name, last_name)')
-    .or(`assigned_to.eq.${t.id},csr_id.eq.${t.id}`)
+    .eq('assigned_to', t.id)
   const eligible = (rows || []).filter((c: any) =>
     c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
     !(c.status?.name || '').toLowerCase().startsWith('complet'))
