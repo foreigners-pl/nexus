@@ -575,7 +575,7 @@ export async function getUsageOverview(): Promise<{ users: UsageRow[]; canManage
   const neglectedByUser: Record<string, UsageItem[]> = {}
   for (const c of (casesRes.data || []) as any[]) {
     if (!c.step) continue
-    if (c.step.step_type === 'eligibility' || c.step.step_type === 'presale') continue
+    if (c.step.step_type === 'eligibility' || c.step.step_type === 'presale' || c.step.step_type === 'closure') continue
     if ((c.status?.name || '').toLowerCase().startsWith('complet')) continue
     // Two flavors: lawyerless cases are the CSR's problem regardless of
     // tasks; lawyer-assigned cases count only when they have no open action.

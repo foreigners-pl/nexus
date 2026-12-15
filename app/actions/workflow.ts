@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { notifyUsers, getCaseNotifyContext } from './notifications'
+import { logActivityForUsers } from './dashboard'
 
 // ============================================================
 // Types
@@ -183,6 +184,7 @@ export async function getCaseWorkflow(caseId: string): Promise<{
   entries: CaseEntry[]
   queries: Record<string, CaseQuery>
   currentStepId: string | null
+  caseStatus: string | null
   openAction: CaseEntry | null
   meId: string | null
   serviceId: string | null
@@ -192,10 +194,10 @@ export async function getCaseWorkflow(caseId: string): Promise<{
 }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { steps: [], entries: [], queries: {}, currentStepId: null, openAction: null, meId: null, serviceId: null, eligibility: { statusCompleted: false, documentsCompleted: false, statusAt: null, documentsAt: null }, eligibilityItems: [], error: 'Not authenticated' }
+  if (!user) return { steps: [], entries: [], queries: {}, currentStepId: null, caseStatus: null, openAction: null, meId: null, serviceId: null, eligibility: { statusCompleted: false, documentsCompleted: false, statusAt: null, documentsAt: null }, eligibilityItems: [], error: 'Not authenticated' }
 
   const [caseRes, stepsRes, entriesRes, queriesRes, servicesRes, eligibilityRes] = await Promise.all([
-    supabase.from('cases').select('current_step_id').eq('id', caseId).single(),
+    supabase.from('cases').select('current_step_id, status:status_id(name)').eq('id', caseId).single(),
     supabase.from('case_steps').select('*').eq('case_id', caseId).order('position'),
     supabase
       .from('case_entries')
@@ -232,6 +234,7 @@ export async function getCaseWorkflow(caseId: string): Promise<{
     entries,
     queries,
     currentStepId: caseRes.data?.current_step_id ?? null,
+    caseStatus: ((caseRes.data as any)?.status?.name ?? null) as string | null,
     openAction,
     meId: user.id,
     serviceId,
@@ -375,7 +378,7 @@ export async function getWorkflowEditorData(caseId: string): Promise<{
   if (!user) return { steps: [], available: [], hasLogs: {}, currentStepId: null, error: 'Not authenticated' }
 
   const [caseRes, stepsRes, servicesRes, entriesRes] = await Promise.all([
-    supabase.from('cases').select('current_step_id').eq('id', caseId).single(),
+    supabase.from('cases').select('current_step_id, status:status_id(name)').eq('id', caseId).single(),
     supabase.from('case_steps').select('*').eq('case_id', caseId).order('position'),
     supabase.from('case_services').select('service_id').eq('case_id', caseId),
     supabase.from('case_entries').select('step_id').eq('case_id', caseId),
@@ -1053,6 +1056,7 @@ export async function getCasesMissingActions(): Promise<{ cases: MissingActionCa
     // neglected is noise. Consultation onward can, so it counts.
     c.step.step_type !== 'eligibility' &&
     c.step.step_type !== 'presale' &&
+    c.step.step_type !== 'closure' &&
     !(c.status?.name || '').toLowerCase().startsWith('complet')
   )
   if (eligible.length === 0) return { cases: [] }
@@ -1445,5 +1449,64 @@ export async function saveServiceSteps(
     if (error) return { error: error.message }
   }
 
+  return { success: true }
+}
+
+/** Mark the case Completed and close out the closure step — the "Complete
+ *  case" button on the Service closure step. */
+export async function completeCase(caseId: string): Promise<{ success?: boolean; error?: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { data: completed } = await supabase
+    .from('status')
+    .select('id, name')
+    .ilike('name', 'complet%')
+    .order('position', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (!completed) return { error: 'No "Completed" status exists — create one in settings first' }
+
+  const { error } = await supabase
+    .from('cases')
+    .update({ status_id: completed.id })
+    .eq('id', caseId)
+  if (error) return { error: error.message }
+
+  // Close the closure step itself so the timeline shows who finished it
+  await supabase
+    .from('case_steps')
+    .update({ completed_at: new Date().toISOString(), completed_by: user.id })
+    .eq('case_id', caseId)
+    .eq('step_type', 'closure')
+    .is('completed_at', null)
+
+  // Activity log for assignees, same shape as manual status changes
+  const { data: caseData } = await supabase
+    .from('cases')
+    .select('case_code, clients(first_name, last_name)')
+    .eq('id', caseId)
+    .single()
+  const { data: assignees } = await supabase
+    .from('case_assignees')
+    .select('user_id')
+    .eq('case_id', caseId)
+  const client = caseData?.clients as any
+  const clientName = client
+    ? `${client.first_name || ''} ${client.last_name || ''}`.trim() || 'Unknown'
+    : 'Unknown'
+  await logActivityForUsers({
+    userIds: (assignees || []).map(a => a.user_id),
+    actorId: user.id,
+    actionType: 'case_status_changed',
+    entityType: 'case',
+    entityId: caseId,
+    message: `Case ${caseData?.case_code || ''} completed`,
+    metadata: { case_code: caseData?.case_code, client_name: clientName, new_status: completed.name },
+  })
+
+  revalidatePath(`/cases/${caseId}`)
+  revalidatePath('/cases')
   return { success: true }
 }

@@ -174,7 +174,7 @@ export async function fetchClientPageData(idOrCode: string) {
 export async function fetchCaseWorkflow(caseId: string) {
   const [me, caseRes, stepsRes, entriesRes, queriesRes, servicesRes, eligibilityRes, attachmentsRes] = await Promise.all([
     meId(),
-    supabase.from('cases').select('current_step_id, csr_id, assigned_to').eq('id', caseId).single(),
+    supabase.from('cases').select('current_step_id, csr_id, assigned_to, status:status_id(name)').eq('id', caseId).single(),
     supabase.from('case_steps').select('*').eq('case_id', caseId).order('position'),
     supabase
       .from('case_entries')
@@ -233,6 +233,7 @@ export async function fetchCaseWorkflow(caseId: string) {
     entries,
     queries,
     currentStepId: caseRes.data?.current_step_id ?? null,
+    caseStatus: ((caseRes.data as any)?.status?.name ?? null) as string | null,
     csrId: (caseRes.data as any)?.csr_id ?? null,
     legalId: (caseRes.data as any)?.assigned_to ?? null,
     openAction,
@@ -632,6 +633,8 @@ export async function fetchCasesMissingActions() {
     // neglected is noise. Consultation onward can, so it counts.
     c.step.step_type !== 'eligibility' &&
     c.step.step_type !== 'presale' &&
+    // Closure is the end of the line — a case sitting there is done, not neglected.
+    c.step.step_type !== 'closure' &&
     !(c.status?.name || '').toLowerCase().startsWith('complet')
   )
   if (eligible.length === 0) return { cases: [] }

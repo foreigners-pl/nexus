@@ -159,6 +159,7 @@ export async function getViewAsActionsData(userId: string) {
     .or(`assigned_to.eq.${t.id},and(csr_id.eq.${t.id},assigned_to.is.null)`)
   const eligible = (rows || []).filter((c: any) =>
     c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
+    c.step.step_type !== 'closure' &&
     !(c.status?.name || '').toLowerCase().startsWith('complet'))
   let missing: any[] = []
   if (eligible.length) {

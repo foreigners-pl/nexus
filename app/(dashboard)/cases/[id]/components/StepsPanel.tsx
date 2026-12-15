@@ -9,6 +9,7 @@ import {
   createTask,
   updateAction,
   completeAction,
+  completeCase,
   type CaseStep,
   type CaseEntry,
   type CaseQuery,
@@ -64,6 +65,9 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
   const [eligibility, setEligibility] = useState<CaseEligibilityState>({ statusCompleted: false, documentsCompleted: false, statusAt: null, documentsAt: null })
   const [eligibilityItems, setEligibilityItems] = useState<ServiceEligibilityItem[]>([])
   const [meId, setMeId] = useState<string | null>(null)
+  const [caseStatus, setCaseStatus] = useState<string | null>(null)
+  const [completeArmed, setCompleteArmed] = useState(false)
+  const [completing, setCompleting] = useState(false)
   const [csrId, setCsrId] = useState<string | null>(null)
   const [legalId, setLegalId] = useState<string | null>(null)
   const [attachmentsByEntry, setAttachmentsByEntry] = useState<Record<string, FeedAttachment[]>>({})
@@ -98,6 +102,7 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
     setEligibility(data.eligibility)
     setEligibilityItems(data.eligibilityItems)
     setMeId(data.meId)
+    setCaseStatus((data as any).caseStatus ?? null)
     setCsrId((data as any).csrId ?? null)
     setLegalId((data as any).legalId ?? null)
     setAttachmentsByEntry((data as any).attachmentsByEntry || {})
@@ -709,6 +714,37 @@ export function StepsPanel({ caseId, focusStepId: focusStepIdProp }: StepsPanelP
 
           {s.step_type === 'eligibility' && (
             <EligibilityButton caseId={caseId} eligibility={eligibility} inactive={!isActive} />
+          )}
+
+          {s.step_type === 'closure' && (
+            (caseStatus || '').toLowerCase().startsWith('complet') ? (
+              <div className="flex w-full items-center justify-center gap-2 rounded-xl border border-green-500/30 bg-green-500/10 px-4 py-2.5 text-sm font-semibold text-green-500">
+                <Check className="w-4 h-4" />
+                Case completed
+              </div>
+            ) : (
+              <Button
+                onClick={async () => {
+                  if (!completeArmed) {
+                    setCompleteArmed(true)
+                    setTimeout(() => setCompleteArmed(false), 4000)
+                    return
+                  }
+                  setCompleting(true)
+                  const r = await completeCase(caseId)
+                  setCompleting(false)
+                  setCompleteArmed(false)
+                  if (!r.error) {
+                    setCaseStatus('Completed')
+                    queryClient.invalidateQueries({ queryKey: queryKeys.workflow(caseId) })
+                  }
+                }}
+                disabled={completing}
+                className={`w-full ${completeArmed ? 'bg-green-600 hover:bg-green-600' : ''}`}
+              >
+                {completing ? 'Completing…' : completeArmed ? 'Tap again to confirm completion' : 'Complete case'}
+              </Button>
+            )
           )}
 
           <StepFeed

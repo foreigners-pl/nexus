@@ -218,6 +218,7 @@ export async function runTool(supabase: Supabase, me: BotUser, name: string, arg
         .or(`assigned_to.eq.${me.id},and(csr_id.eq.${me.id},assigned_to.is.null)`)
       const eligible = (myCases || []).filter((c: any) =>
         c.step && c.step.step_type !== 'eligibility' && c.step.step_type !== 'presale' &&
+        c.step.step_type !== 'closure' &&
         !(c.status?.name || '').toLowerCase().startsWith('complet'))
       let neglected: any[] = []
       if (eligible.length) {
