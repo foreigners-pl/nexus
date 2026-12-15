@@ -311,7 +311,7 @@ export function AgreementHtmlDocument({
           .agreement-contract tr { break-inside: avoid; }
           .acceptance-record { font-size: 9px; }
         }
-        @media (max-width: 760px) {
+        @media screen and (max-width: 760px) {
           .agreement-print-page { padding: 22px 16px; }
           .document-topline { gap: 14px; }
           .company-details { font-size: 8.5px; }

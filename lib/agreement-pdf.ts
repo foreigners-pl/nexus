@@ -1,6 +1,4 @@
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
-import fontkit from '@pdf-lib/fontkit'
-import { DEJAVU_SANS_BASE64 } from '@/lib/pdf-font'
+import { existsSync } from 'fs'
 import { AGREEMENT_LOGO_PNG_BASE64 } from '@/lib/agreement-logo'
 
 export interface AgreementPdfMeta {
@@ -16,106 +14,246 @@ export interface AgreementPdfMeta {
   signatureData?: string | null
 }
 
-const PAGE_W = 595.28
-const PAGE_H = 841.89
-const MARGIN_X = 40
-const MARGIN_TOP = 38
-const MARGIN_BOTTOM = 44
-const GUTTER = 18
-const FONT_SIZE = 8.1
-const LINE_H = 10.4
-const ROW_GAP = 9
-
-function decodeEntities(text: string) {
-  const entities: Record<string, string> = {
-    '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&ndash;': '–', '&mdash;': '—', '&hellip;': '…', '&oacute;': 'ó',
-  }
-  return text.replace(/&[a-zA-Z0-9#]+;/g, m => entities[m] ?? m)
-}
-
-function numberLists(html: string) {
-  return html.replace(/<ol[^>]*>([\s\S]*?)<\/ol>/gi, (_m, inner) => {
-    let n = 0
-    return inner.replace(/<li[^>]*>/gi, () => `${++n}. `)
-  })
-}
-
-function htmlToText(html: string) {
-  let s = numberLists(html)
-  s = s
-    .replace(/<br\s*\/?\s*>/gi, '\n')
-    .replace(/<\/(p|div|h1|h2|h3|li|ol|ul)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '• ')
-    .replace(/<[^>]+>/g, '')
-  s = decodeEntities(s)
-  return s
-    .replace(/\r/g, '')
-    .replace(/[\t ]+\n/g, '\n')
-    .replace(/\n[\t ]+/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .split('\n')
-    .map(l => l.replace(/[\t ]+/g, ' ').trim())
-    .join('\n')
-    .trim()
-}
-
-function extractRows(html: string): [string, string][] {
-  const rows: [string, string][] = []
-  const trRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi
-  let tr: RegExpExecArray | null
-  while ((tr = trRe.exec(html))) {
-    const cells: string[] = []
-    const tdRe = /<td[^>]*>([\s\S]*?)<\/td>/gi
-    let td: RegExpExecArray | null
-    while ((td = tdRe.exec(tr[1]))) cells.push(td[1])
-    if (cells.length >= 2) rows.push([cells[0], cells[1]])
-  }
-  if (rows.length) return rows
-  return [[html, '']]
-}
-
-function wrapText(text: string, font: PDFFont, size: number, width: number) {
-  const lines: string[] = []
-  for (const para of text.split('\n')) {
-    if (!para.trim()) {
-      lines.push('')
-      continue
-    }
-    let line = ''
-    for (const word of para.split(/\s+/)) {
-      const candidate = line ? `${line} ${word}` : word
-      if (font.widthOfTextAtSize(candidate, size) <= width) {
-        line = candidate
-      } else {
-        if (line) lines.push(line)
-        // Extremely long single words are hard-truncated rather than dropped.
-        if (font.widthOfTextAtSize(word, size) > width) {
-          let part = ''
-          for (const ch of word) {
-            if (font.widthOfTextAtSize(part + ch, size) > width) {
-              lines.push(part)
-              part = ch
-            } else part += ch
-          }
-          line = part
-        } else {
-          line = word
+const PRINT_CSS = `
+        .agreement-print-page {
+          background: #fff;
+          color: #17233d;
+          font-family: Arial, Helvetica, sans-serif;
+          max-width: 1100px;
+          margin: 0 auto;
+          padding: 42px 52px 48px;
+          box-sizing: border-box;
+          box-shadow: 0 24px 70px rgba(15, 23, 42, 0.18);
         }
-      }
-    }
-    if (line) lines.push(line)
-  }
-  return lines
-}
+        .document-topline {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 28px;
+          padding-bottom: 22px;
+        }
+        .brand-logo {
+          display: block;
+          width: 245px;
+          max-width: 48%;
+          height: auto;
+        }
+        .company-details {
+          padding-top: 3px;
+          text-align: right;
+          color: #17233d;
+          font-size: 10px;
+          line-height: 1.45;
+          font-weight: 700;
+          white-space: nowrap;
+        }
+        .document-title-pl {
+          margin: 18px 0 5px;
+          color: #17233d;
+          font-size: 23px;
+          line-height: 1.18;
+          text-align: center;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.1px;
+        }
+        .document-title-en {
+          margin: 0 0 11px;
+          color: #a91d2a;
+          font-size: 16px;
+          line-height: 1.2;
+          text-align: center;
+          font-weight: 700;
+          text-transform: uppercase;
+        }
+        .document-service {
+          margin: 0 0 17px;
+          color: #4b5563;
+          font-size: 13px;
+          font-style: italic;
+          text-align: center;
+        }
+        .language-bar {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          background: #17233d;
+          color: #fff;
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.7px;
+          text-transform: uppercase;
+          text-align: center;
+          margin-bottom: 2px;
+        }
+        .language-bar span { padding: 7px 10px; }
+        .agreement-contract { width: 100%; }
+        .agreement-contract .bilingual {
+          width: 100%;
+          border-collapse: collapse;
+          table-layout: fixed;
+        }
+        .agreement-contract .brand-row,
+        .agreement-contract .title-row { display: none; }
+        .agreement-contract td {
+          width: 50%;
+          vertical-align: top;
+          padding: 12px 15px 13px 0;
+          color: #263145;
+          font-size: 11px;
+          line-height: 1.48;
+          overflow-wrap: break-word;
+        }
+        .agreement-contract td + td { padding: 12px 0 13px 15px; }
+        .agreement-contract h1 {
+          font-size: 15px;
+          line-height: 1.22;
+          text-align: center;
+          margin: 8px 0 12px;
+          font-weight: 700;
+          text-transform: uppercase;
+        }
+        .agreement-contract h2 {
+          background: #17233d;
+          color: #fff;
+          font-size: 10.5px;
+          line-height: 1.25;
+          text-align: center;
+          margin: 3px 0 10px;
+          padding: 5px 8px;
+          font-weight: 700;
+        }
+        .agreement-contract p { margin: 0 0 7px; }
+        .agreement-contract ol { margin: 0; padding-left: 19px; }
+        .agreement-contract li { margin: 0 0 6px; padding-left: 2px; }
+        .agreement-contract .brand { font-weight: 700; font-size: 14px; }
+        .agreement-contract .lang-head { text-align: right; font-size: 10px; letter-spacing: .8px; }
+        .agreement-contract .lang-head span { margin-left: 20px; font-weight: 700; }
+        .agreement-contract .center { text-align: center; }
+        .agreement-contract .case-rows td {
+          border: 1px solid #929bad;
+          padding: 8px 10px;
+          font-size: 10.5px;
+        }
+        .agreement-contract .blank { color: #7b8494; letter-spacing: -1px; }
+        .agreement-contract .filled { font-weight: 700; color: #17233d; }
+        .agreement-contract .installment-line { margin: 2px 0 3px 19px; }
+        .agreement-contract .fee-breakdown {
+          margin: 5px 0 10px 19px;
+          padding: 7px 9px;
+          background: #f4f6f8;
+          border: 1px solid #d8dee8;
+          border-left: 3px solid #a91d2a;
+        }
+        .agreement-contract .fee-line {
+          display: flex;
+          justify-content: space-between;
+          gap: 10px;
+          margin: 2px 0;
+        }
+        .agreement-contract .fee-line strong { white-space: nowrap; }
+        .agreement-contract .discount-line { color: #4b5563; }
+        .agreement-contract .fee-final {
+          border-top: 1px solid #9ca3af;
+          margin-top: 5px;
+          padding-top: 5px;
+          font-weight: 700;
+          color: #17233d;
+        }
+        .agreement-contract .footer-row td {
+          border-top: 1px solid #8f98a8;
+          padding-top: 8px;
+          font-size: 9px;
+          color: #5f6b7d;
+        }
+        .client-signature-block {
+          width: 235px;
+          margin: 18px 0 4px auto;
+          text-align: center;
+          break-inside: avoid;
+        }
+        .client-signature-block img,
+        .client-signature-block .signature-empty {
+          display: block;
+          width: 205px;
+          height: 64px;
+          object-fit: contain;
+          margin: 0 auto -5px;
+        }
+        .client-signature-block .signature-line {
+          border-bottom: 1px solid #17233d;
+          margin: 0 8px 5px;
+        }
+        .client-signature-block .signature-caption {
+          color: #5f6b7d;
+          font-size: 8.5px;
+        }
+        .client-signature-block .signature-name {
+          color: #17233d;
+          font-size: 10px;
+          font-weight: 700;
+          margin-top: 3px;
+        }
+        .acceptance-record {
+          break-inside: avoid;
+          margin-top: 20px;
+          border-top: 2px solid #17233d;
+          padding-top: 15px;
+          font-size: 11px;
+        }
+        .acceptance-record h2 {
+          color: #17233d;
+          font-size: 14px;
+          margin: 0 0 12px;
+        }
+        .acceptance-record dl {
+          display: grid;
+          grid-template-columns: 220px 1fr;
+          gap: 5px 18px;
+          margin: 0;
+        }
+        .acceptance-record dt { color: #687386; font-size: 9px; }
+        .acceptance-record dd { margin: 0; font-weight: 600; overflow-wrap: break-word; }
+        .acceptance-record .ua { font-weight: 400; font-size: 9px; }
+        @media print {
+          @page { size: A4; }
+          body { background: #fff !important; }
+          .agreement-print-page { max-width: none; padding: 0; box-shadow: none; }
+          .document-topline { padding-bottom: 12px; }
+          .brand-logo { width: 170px; }
+          .company-details { font-size: 8.5px; }
+          .document-title-pl { font-size: 16px; margin-top: 8px; }
+          .document-title-en { font-size: 11.5px; margin-bottom: 6px; }
+          .document-service { font-size: 10px; margin-bottom: 9px; }
+          .language-bar { font-size: 8px; }
+          .language-bar span { padding: 4px 6px; }
+          .agreement-contract td { font-size: 9.2px; line-height: 1.34; padding: 7px 9px 8px 0; }
+          .agreement-contract td + td { padding: 7px 0 8px 9px; }
+          .agreement-contract h1 { font-size: 13px; }
+          .agreement-contract h2 { font-size: 8.8px; padding: 3px 6px; margin-bottom: 6px; }
+          .agreement-contract li { margin-bottom: 4px; }
+          .agreement-contract tr { break-inside: avoid; }
+          .acceptance-record { font-size: 9px; }
+        }
+        @media screen and (max-width: 760px) {
+          .agreement-print-page { padding: 22px 16px; }
+          .document-topline { gap: 14px; }
+          .company-details { font-size: 8.5px; }
+          .document-title-pl { font-size: 17px; }
+          .document-title-en { font-size: 12px; }
+          .agreement-contract td { display: block; width: 100%; padding-right: 0; }
+          .agreement-contract td + td { padding-left: 0; margin-bottom: 14px; border-bottom: 1px solid #d7dce5; }
+          .acceptance-record dl { grid-template-columns: 1fr; gap: 2px; }
+          .acceptance-record dd { margin-bottom: 6px; }
+        }
+`
 
-function drawLines(page: PDFPage, lines: string[], x: number, y: number, font: PDFFont, size: number, color = rgb(0.08, 0.08, 0.08)) {
-  lines.forEach((line, idx) => {
-    if (line) page.drawText(line, { x, y: y - idx * LINE_H, size, font, color })
-  })
-}
-
-function hasSectionHeading(html: string) {
-  return /<h2[\s>]/i.test(html)
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 function fmtDateTime(value?: string | null) {
@@ -125,215 +263,134 @@ function fmtDateTime(value?: string | null) {
   return d.toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })
 }
 
+function serviceLine(serviceName?: string | null) {
+  const service = (serviceName || '').trim()
+  if (!service) return 'Service agreement / Umowa o świadczenie usług'
+  if (service.toLowerCase().includes('trc takeover')) return `Przejęcie sprawy o pobyt czasowy | ${service}`
+  return service
+}
+
+function acceptanceHtml(meta: AgreementPdfMeta) {
+  if (!meta.signerName && !meta.signedAt) return ''
+  const row = (label: string, value?: string | null, className = '') => value
+    ? `<dt>${escapeHtml(label)}</dt><dd${className ? ` class="${className}"` : ''}>${escapeHtml(value)}</dd>`
+    : ''
+  return `<div class="acceptance-record">
+    <h2>Zapis akceptacji elektronicznej / Electronic acceptance record</h2>
+    <dl>
+      ${row('Imię i nazwisko / Full name', meta.signerName)}
+      ${row('E-mail', meta.signerEmail)}
+      ${row('Data urodzenia / Date of birth', meta.birthDate)}
+      ${row('Obywatelstwo / Nationality', meta.nationality)}
+      ${row('Adres / Address', meta.address)}
+      ${row('Data i czas / Date and time', fmtDateTime(meta.signedAt))}
+      ${row('Adres IP / IP address', meta.ip || '—')}
+      ${row('User agent', meta.userAgent, 'ua')}
+    </dl>
+  </div>`
+}
+
+function signatureHtml(meta: AgreementPdfMeta) {
+  const sig = meta.signatureData?.startsWith('data:image/') ? meta.signatureData : null
+  return `<div class="client-signature-block">
+    ${sig ? `<img src="${escapeHtml(sig)}" alt="Client signature" />` : '<div class="signature-empty" aria-hidden="true"></div>'}
+    <div class="signature-line"></div>
+    <div class="signature-caption">Podpis Klienta / Client signature</div>
+    ${sig && meta.signerName ? `<div class="signature-name">${escapeHtml(meta.signerName)}</div>` : ''}
+  </div>`
+}
+
+/** Exact standalone print document corresponding to AgreementHtmlDocument. */
+export function buildAgreementPrintDocumentHtml(renderedHtml: string, meta: AgreementPdfMeta = {}) {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Service agreement</title>
+<style>
+html, body { margin: 0; padding: 0; background: #fff; }
+${PRINT_CSS}
+</style>
+</head>
+<body>
+<div class="agreement-print-page">
+  <div class="document-header">
+    <div class="document-topline">
+      <img class="brand-logo" src="data:image/png;base64,${AGREEMENT_LOGO_PNG_BASE64}" alt="FOREIGNERS.PL" />
+      <div class="company-details">
+        FOREIGNERS.PL sp. z o.o.<br />
+        ul. 3 Maja 31/4, 40-097 Katowice<br />
+        KRS 0001124675 | NIP 6343044313
+      </div>
+    </div>
+    <h1 class="document-title-pl">Umowa o świadczenie usług doradczo-administracyjnych</h1>
+    <div class="document-title-en">Advisory and administrative services agreement</div>
+    <div class="document-service">${escapeHtml(serviceLine(meta.serviceName))}</div>
+  </div>
+  <div class="language-bar" aria-hidden="true"><span>Polski</span><span>English</span></div>
+  ${renderedHtml}
+  ${signatureHtml(meta)}
+  ${acceptanceHtml(meta)}
+</div>
+</body>
+</html>`
+}
+
+async function launchBrowser() {
+  const puppeteer = (await import('puppeteer-core')).default
+
+  if (process.platform === 'win32') {
+    const localChrome = [
+      'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    ].find(existsSync)
+    if (localChrome) {
+      return puppeteer.launch({
+        executablePath: localChrome,
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      })
+    }
+  }
+
+  const chromium = (await import('@sparticuz/chromium')).default
+  return puppeteer.launch({
+    args: await puppeteer.defaultArgs({ args: chromium.args, headless: 'shell' }),
+    defaultViewport: {
+      width: 1280,
+      height: 1800,
+      deviceScaleFactor: 1,
+      isMobile: false,
+      hasTouch: false,
+      isLandscape: false,
+    },
+    executablePath: await chromium.executablePath(),
+    headless: 'shell',
+  })
+}
+
 /**
- * Builds an archival PDF from the same bilingual table structure used by the
- * HTML template. The browser print view remains the pixel-perfect copy; this
- * generated PDF is the stored, immutable signed copy.
+ * Renders the signed agreement PDF with real Chromium from the same branded
+ * HTML document the client sees. Do not replace this with a reconstructed
+ * pdf-lib layout: the archived copy must visually match the signing page.
  */
 export async function buildAgreementPdf(renderedHtml: string, meta: AgreementPdfMeta = {}) {
-  const pdfDoc = await PDFDocument.create()
-  pdfDoc.registerFontkit(fontkit)
-  const fontBytes = new Uint8Array(Buffer.from(DEJAVU_SANS_BASE64, 'base64'))
-  const font = await pdfDoc.embedFont(fontBytes, { subset: true })
-
-  let logoImage = null as Awaited<ReturnType<typeof pdfDoc.embedPng>> | null
+  const browser = await launchBrowser()
   try {
-    logoImage = await pdfDoc.embedPng(new Uint8Array(Buffer.from(AGREEMENT_LOGO_PNG_BASE64, 'base64')))
-  } catch {
-    logoImage = null
-  }
-
-  const colW = (PAGE_W - MARGIN_X * 2 - GUTTER) / 2
-  const xLeft = MARGIN_X
-  const xRight = MARGIN_X + colW + GUTTER
-  const usableH = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM
-  const black = rgb(0.08, 0.08, 0.08)
-  const gray = rgb(0.42, 0.42, 0.42)
-  const navy = rgb(23 / 255, 35 / 255, 61 / 255)
-  const red = rgb(169 / 255, 29 / 255, 42 / 255)
-  const white = rgb(1, 1, 1)
-
-  const centered = (text: string, size: number) => (PAGE_W - font.widthOfTextAtSize(text, size)) / 2
-
-  let page = pdfDoc.addPage([PAGE_W, PAGE_H])
-  let y = PAGE_H - MARGIN_TOP
-
-  const continuationHeader = () => {
-    if (logoImage) {
-      const w = 92
-      page.drawImage(logoImage, { x: MARGIN_X, y: PAGE_H - 31, width: w, height: w * logoImage.height / logoImage.width })
-    } else {
-      page.drawText('FOREIGNERS.PL', { x: MARGIN_X, y: PAGE_H - 28, size: 8, font, color: navy })
-    }
-    y = PAGE_H - 46
-  }
-
-  const firstHeader = () => {
-    if (logoImage) {
-      const w = 142
-      page.drawImage(logoImage, { x: MARGIN_X, y: PAGE_H - 68, width: w, height: w * logoImage.height / logoImage.width })
-    } else {
-      page.drawText('FOREIGNERS.PL', { x: MARGIN_X, y: PAGE_H - 52, size: 15, font, color: navy })
-    }
-    const companyLines = ['FOREIGNERS.PL sp. z o.o.', 'ul. 3 Maja 31/4, 40-097 Katowice', 'KRS 0001124675 | NIP 6343044313']
-    companyLines.forEach((line, idx) => {
-      page.drawText(line, { x: PAGE_W - MARGIN_X - font.widthOfTextAtSize(line, 6.8), y: PAGE_H - 40 - idx * 9, size: 6.8, font, color: navy })
+    const page = await browser.newPage()
+    await page.emulateMediaType('print')
+    await page.setContent(buildAgreementPrintDocumentHtml(renderedHtml, meta), { waitUntil: 'load' })
+    const pdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      preferCSSPageSize: true,
+      margin: { top: '9mm', right: '8mm', bottom: '9mm', left: '8mm' },
     })
-    y = PAGE_H - 92
-    page.drawText('UMOWA O ŚWIADCZENIE USŁUG DORADCZO-ADMINISTRACYJNYCH', { x: centered('UMOWA O ŚWIADCZENIE USŁUG DORADCZO-ADMINISTRACYJNYCH', 12.5), y, size: 12.5, font, color: navy })
-    y -= 17
-    page.drawText('ADVISORY AND ADMINISTRATIVE SERVICES AGREEMENT', { x: centered('ADVISORY AND ADMINISTRATIVE SERVICES AGREEMENT', 8.7), y, size: 8.7, font, color: red })
-    y -= 15
-    const rawService = meta.serviceName || 'Service agreement'
-    const service = rawService.toLowerCase().includes('trc takeover') ? `Przejęcie sprawy o pobyt czasowy | ${rawService}` : rawService
-    page.drawText(service, { x: Math.max(MARGIN_X, centered(service, 7.5)), y, size: 7.5, font, color: gray })
-    y -= 15
-    page.drawRectangle({ x: MARGIN_X, y: y - 4, width: PAGE_W - MARGIN_X * 2, height: 14, color: navy })
-    page.drawText('POLSKI', { x: MARGIN_X + colW / 2 - font.widthOfTextAtSize('POLSKI', 6) / 2, y, size: 6, font, color: white })
-    page.drawText('ENGLISH', { x: xRight + colW / 2 - font.widthOfTextAtSize('ENGLISH', 6) / 2, y, size: 6, font, color: white })
-    y -= 18
+    return new Uint8Array(pdf)
+  } finally {
+    await browser.close()
   }
-
-  const newPage = () => {
-    page = pdfDoc.addPage([PAGE_W, PAGE_H])
-    y = PAGE_H - MARGIN_TOP
-    continuationHeader()
-  }
-
-  firstHeader()
-
-  // Branding/title chrome is drawn by this PDF builder; remove the editable
-  // template's plain-text fallback rows so they are not duplicated.
-  const contentHtml = renderedHtml
-    .replace(/<tr[^>]*class=["'][^"']*brand-row[^"']*["'][^>]*>[\s\S]*?<\/tr>/gi, '')
-    .replace(/<tr[^>]*class=["'][^"']*title-row[^"']*["'][^>]*>[\s\S]*?<\/tr>/gi, '')
-  const rows = extractRows(contentHtml)
-  rows.forEach(([leftHtml, rightHtml]) => {
-    const left = wrapText(htmlToText(leftHtml), font, FONT_SIZE, colW)
-    const right = wrapText(htmlToText(rightHtml), font, FONT_SIZE, colW)
-    const maxLines = Math.max(left.length, right.length, 1)
-    const needed = maxLines * LINE_H + ROW_GAP
-    if (needed <= usableH && needed > y - MARGIN_BOTTOM) newPage()
-
-    let offset = 0
-    while (offset < maxLines) {
-      let availableLines = Math.floor((y - MARGIN_BOTTOM - ROW_GAP) / LINE_H)
-      if (availableLines < 3) {
-        newPage()
-        availableLines = Math.floor((y - MARGIN_BOTTOM - ROW_GAP) / LINE_H)
-      }
-      const count = Math.max(1, Math.min(availableLines, maxLines - offset))
-      const sectionStart = offset === 0 && hasSectionHeading(leftHtml) && hasSectionHeading(rightHtml)
-      if (sectionStart) {
-        page.drawRectangle({ x: xLeft - 3, y: y - 2, width: colW + 5, height: LINE_H, color: navy })
-        page.drawRectangle({ x: xRight - 3, y: y - 2, width: colW + 5, height: LINE_H, color: navy })
-        const leftRest = left.slice(offset + 1, offset + count)
-        const rightRest = right.slice(offset + 1, offset + count)
-        if (left[offset]) page.drawText(left[offset], { x: xLeft + 2, y, size: FONT_SIZE, font, color: white })
-        if (right[offset]) page.drawText(right[offset], { x: xRight + 2, y, size: FONT_SIZE, font, color: white })
-        drawLines(page, leftRest, xLeft, y - LINE_H, font, FONT_SIZE, black)
-        drawLines(page, rightRest, xRight, y - LINE_H, font, FONT_SIZE, black)
-      } else {
-        drawLines(page, left.slice(offset, offset + count), xLeft, y, font, FONT_SIZE, black)
-        drawLines(page, right.slice(offset, offset + count), xRight, y, font, FONT_SIZE, black)
-      }
-      y -= count * LINE_H + ROW_GAP
-      offset += count
-      if (offset < maxLines) newPage()
-    }
-  })
-
-  // Client signature at the bottom-right of the contract body.
-  if (meta.signatureData?.startsWith('data:image/')) {
-    try {
-      const pngBytes = new Uint8Array(Buffer.from(meta.signatureData.split(',')[1] || '', 'base64'))
-      const img = await pdfDoc.embedPng(pngBytes)
-      const maxW = 155
-      const maxH = 54
-      const scale = Math.min(maxW / img.width, maxH / img.height)
-      const drawW = img.width * scale
-      const drawH = img.height * scale
-      const needed = drawH + 48
-      if (y < MARGIN_BOTTOM + needed + 150) newPage()
-      y -= 8
-      const x = PAGE_W - MARGIN_X - drawW
-      page.drawImage(img, { x, y: y - drawH, width: drawW, height: drawH })
-      y -= drawH + 7
-      page.drawLine({
-        start: { x: PAGE_W - MARGIN_X - 178, y },
-        end: { x: PAGE_W - MARGIN_X, y },
-        thickness: 0.6,
-        color: navy,
-      })
-      y -= 10
-      const caption = 'Podpis Klienta / Client signature'
-      page.drawText(caption, {
-        x: PAGE_W - MARGIN_X - font.widthOfTextAtSize(caption, 6.4),
-        y,
-        size: 6.4,
-        font,
-        color: gray,
-      })
-      y -= 11
-      if (meta.signerName) {
-        page.drawText(meta.signerName, {
-          x: Math.max(MARGIN_X, PAGE_W - MARGIN_X - font.widthOfTextAtSize(meta.signerName, 7.4)),
-          y,
-          size: 7.4,
-          font,
-          color: black,
-        })
-        y -= 9
-      }
-    } catch {
-      // A malformed client image must not prevent archival PDF generation.
-    }
-  }
-
-  // Acceptance certificate — the system record referenced by §7.
-  if (meta.signerName || meta.signedAt) {
-    if (y < MARGIN_BOTTOM + 165) newPage()
-    y -= 8
-    page.drawLine({ start: { x: MARGIN_X, y }, end: { x: PAGE_W - MARGIN_X, y }, thickness: 0.8, color: black })
-    y -= 24
-    page.drawText('Zapis akceptacji elektronicznej / Electronic acceptance record', {
-      x: MARGIN_X, y, size: 12, font, color: black,
-    })
-    y -= 20
-    const rows: [string, string][] = [
-      ['Imię i nazwisko / Full name', meta.signerName || ''],
-      ['E-mail', meta.signerEmail || ''],
-      ['Data urodzenia / Date of birth', meta.birthDate || ''],
-      ['Obywatelstwo / Nationality', meta.nationality || ''],
-      ['Adres / Address', meta.address || ''],
-      ['Data i czas akceptacji / Acceptance date and time', fmtDateTime(meta.signedAt)],
-      ['Adres IP / IP address', meta.ip || '—'],
-    ]
-    for (const [label, value] of rows) {
-      if (!value) continue
-      page.drawText(label, { x: MARGIN_X, y, size: 7.2, font, color: gray })
-      const wrapped = wrapText(value, font, 8.5, 285)
-      drawLines(page, wrapped, MARGIN_X + 220, y, font, 8.5, black)
-      y -= Math.max(1, wrapped.length) * 11 + 4
-    }
-    if (meta.userAgent) {
-      page.drawText('User agent', { x: MARGIN_X, y, size: 7.2, font, color: gray })
-      const wrapped = wrapText(meta.userAgent, font, 7.2, 285).slice(0, 4)
-      drawLines(page, wrapped, MARGIN_X + 220, y, font, 7.2, gray)
-      y -= wrapped.length * 9 + 4
-    }
-  }
-
-  const pages = pdfDoc.getPages()
-  pages.forEach((p, idx) => {
-    p.drawText(`FOREIGNERS.PL | ${idx + 1}`, {
-      x: PAGE_W - MARGIN_X - 80,
-      y: 22,
-      size: 7,
-      font,
-      color: gray,
-    })
-  })
-
-  return pdfDoc.save()
 }
