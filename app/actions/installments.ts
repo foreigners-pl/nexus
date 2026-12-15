@@ -23,6 +23,10 @@ async function getCaseTotal(supabase: SupabaseClient, caseId: string): Promise<n
  * Creates the balance row when the case has a price; updates it as installments change.
  */
 async function resyncBalanceInstallment(supabase: SupabaseClient, caseId: string) {
+  // Balance installments are retired — users shape installments freely and
+  // nothing is auto-created or auto-adjusted. Existing balance rows are
+  // legacy static rows, editable/deletable like any other.
+  return
   const total = await getCaseTotal(supabase, caseId)
   const { data: insts } = await supabase
     .from('installments')
@@ -186,15 +190,43 @@ export async function deleteInstallment(installmentId: string, caseId: string) {
     .eq('id', installmentId)
     .single()
 
+  // Strict deletion rules: only an unpaid, fully-cancelled installment can
+  // go. Paid money and refunds are permanent records.
+  const { data: full } = await supabase
+    .from('installments')
+    .select('paid')
+    .eq('id', installmentId)
+    .single()
+  if (full?.paid) {
+    return { error: 'Cannot delete a paid installment — payment records are permanent' }
+  }
+
+  // refunds referencing this installment (negative-amount children)
+  const { data: refunds } = await supabase
+    .from('installments')
+    .select('id')
+    .eq('parent_installment_id', installmentId)
+    .lt('amount', 0)
+  if (refunds && refunds.length > 0) {
+    return { error: 'Cannot delete — this installment has refunds recorded against it' }
+  }
+
+  // every linked invoice must be cancelled first — no silent cascade
+  const { data: linkedInvoices } = await supabase
+    .from('invoices')
+    .select('id, status')
+    .eq('installment_id', installmentId)
+  const active = (linkedInvoices || []).filter((i: any) => i.status !== 'cancelled')
+  if (active.length > 0) {
+    return { error: 'Cancel the invoice first, then delete the installment' }
+  }
+
   // Only block deletion of down payments with positive amounts (not refunds)
   if (installment?.is_down_payment && (installment?.amount || 0) >= 0) {
     return { error: 'Cannot delete down payment' }
   }
-  if (installment?.is_balance) {
-    return { error: 'Cannot delete the final balance installment' }
-  }
 
-  // Delete associated invoices first (before installment deletion sets them to NULL)
+  // safe to remove the cancelled invoice shells along with the installment
   const { error: invoiceDeleteError } = await supabase
     .from('invoices')
     .delete()
@@ -202,7 +234,6 @@ export async function deleteInstallment(installmentId: string, caseId: string) {
 
   if (invoiceDeleteError) {
     console.error('Error deleting associated invoices:', invoiceDeleteError)
-    // Continue anyway - invoice foreign key is SET NULL so installment delete will still work
   }
 
   const { error } = await supabase
