@@ -33,6 +33,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       nationality: body.nationality,
       address: body.address,
       purposeOfResidence: body.purposeOfResidence,
+      city: body.city,
       caseNumber: body.caseNumber,
       authority: body.authority,
       selectedPackage: body.selectedPackage,

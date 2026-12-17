@@ -27,7 +27,13 @@ type Workspace = Exclude<Awaited<ReturnType<typeof getAgreementWorkspace>>, { er
 function asInstallments(value: unknown): AgreementInstallmentInput[] {
   if (!Array.isArray(value)) return []
   return value
-    .map((v: any) => ({ amount: Number(v.amount), due_date: v.due_date || '' }))
+    .map((v: any) => ({
+      amount: Number(v.amount),
+      due_date: v.due_date || '',
+      discount_amount: v.discount_amount != null ? Number(v.discount_amount) : null,
+      discount_reason: v.discount_reason != null ? String(v.discount_reason) : null,
+      gross_amount: v.gross_amount != null ? Number(v.gross_amount) : null,
+    }))
     .filter(v => Number.isFinite(v.amount) && v.amount > 0)
 }
 
@@ -62,17 +68,43 @@ function initials(ws: Workspace) {
       : fallbackFee
 
   const storedInstallments = asInstallments(agreement?.installments)
-  const installments = storedInstallments.length
-    ? storedInstallments
+  let installments: AgreementInstallmentInput[] = storedInstallments.length
+    ? storedInstallments.map(i => ({
+        // The form edits gross amounts; stored rows carry the net amount plus discount metadata.
+        amount: i.gross_amount ?? (i.discount_amount ? Math.round((i.amount + i.discount_amount) * 100) / 100 : i.amount),
+        due_date: i.due_date,
+        discount_amount: i.discount_amount || 0,
+        discount_reason: i.discount_reason || '',
+      }))
     : ((ws.installments as any[]) || [])
         .filter(i => Number(i.amount) > 0 && !i.parent_installment_id)
-        .map(i => ({ amount: Number(i.amount), due_date: i.due_date || '' }))
+        .map(i => ({ amount: Number(i.amount), due_date: i.due_date || '', discount_amount: 0, discount_reason: '' }))
+
+  // Legacy agreements stored discounts globally; fold them onto installments in order.
+  const hasPerInstallment = installments.some(i => (i.discount_amount || 0) > 0)
+  if (storedInstallments.length && !hasPerInstallment && discounts.length) {
+    installments = installments.map((inst, idx) => {
+      const legacy = discounts[idx]
+      return legacy ? { ...inst, discount_amount: legacy.amount, discount_reason: legacy.reason } : inst
+    })
+    if (discounts.length > installments.length && installments.length) {
+      const extra = discounts.slice(installments.length)
+      const extraTotal = Math.round(extra.reduce((sum, d) => sum + d.amount, 0) * 100) / 100
+      const extraReasons = extra.map(d => d.reason).filter(Boolean).join('; ')
+      const last = installments[installments.length - 1]
+      installments[installments.length - 1] = {
+        ...last,
+        discount_amount: Math.round(((last.discount_amount || 0) + extraTotal) * 100) / 100,
+        discount_reason: [last.discount_reason, extraReasons].filter(Boolean).join('; '),
+      }
+    }
+  }
 
   return {
     serviceName,
     baseFee,
     discounts,
-    installments: installments.length ? installments : [{ amount: baseFee - discountTotal || baseFee || 0, due_date: '' }],
+    installments: installments.length ? installments : [{ amount: baseFee || 0, due_date: '', discount_amount: 0, discount_reason: '' }],
   }
 }
 
@@ -81,7 +113,6 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [serviceName, setServiceName] = useState('')
   const [baseFee, setBaseFee] = useState(0)
-  const [discounts, setDiscounts] = useState<AgreementDiscountInput[]>([])
   const [installments, setInstallments] = useState<AgreementInstallmentInput[]>([])
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
@@ -106,7 +137,6 @@ export default function AgreementPage({ params }: AgreementPageProps) {
       const init = initials(ws)
       setServiceName(init.serviceName)
       setBaseFee(init.baseFee)
-      setDiscounts(init.discounts)
       setInstallments(init.installments)
       setLoading(false)
       getAgreementDocumentUrl(caseId).then(r => { if ('url' in r) setDocUrl(r.url ?? null) })
@@ -122,23 +152,22 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const generated = !!agreement?.template_html
   const canSend = generated || !!agreement?.custom_document_path
   const printPath = agreement?.id ? `/print/agreement/${agreement.id}` : null
-  const discountTotal = Math.round(discounts.reduce((sum, d) => sum + (Number(d.amount) || 0), 0) * 100) / 100
+  const discountTotal = Math.round(installments.reduce((sum, i) => sum + (Number(i.discount_amount) || 0), 0) * 100) / 100
   const finalFee = Math.max(0, Math.round((baseFee - discountTotal) * 100) / 100)
+  const grossTotal = Math.round(installments.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) * 100) / 100
+  const installmentsMismatch = installments.length > 0 && baseFee > 0 && Math.abs(grossTotal - baseFee) > 0.005
 
   const updateInstallment = (idx: number, patch: Partial<AgreementInstallmentInput>) => {
     setInstallments(rows => rows.map((r, i) => i === idx ? { ...r, ...patch } : r))
-  }
-
-  const updateDiscount = (idx: number, patch: Partial<AgreementDiscountInput>) => {
-    setDiscounts(rows => rows.map((r, i) => i === idx ? { ...r, ...patch } : r))
   }
 
   const generate = async () => {
     setError(null)
     setNotice(null)
     if (!serviceName.trim()) return setError('Enter a service first')
+    if (installmentsMismatch) return setError(`Installments add up to ${grossTotal.toFixed(2)} PLN but the base fee is ${baseFee.toFixed(2)} PLN — adjust the amounts so they match`)
     setGenerating(true)
-    const res = await generateCaseAgreement(caseId, { serviceName, baseFee, discounts, installments })
+    const res = await generateCaseAgreement(caseId, { serviceName, baseFee, installments })
     setGenerating(false)
     if (res.error) setError(res.error)
     else {
@@ -169,6 +198,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
 
   const openTemplateEditor = async () => {
     if (!serviceName.trim()) return setError('Enter a service first')
+    if (installmentsMismatch) return setError(`Installments add up to ${grossTotal.toFixed(2)} PLN but the base fee is ${baseFee.toFixed(2)} PLN — adjust the amounts so they match`)
     setEditorLoading(true)
     setError(null)
     const res = await getAgreementTemplate(serviceName)
@@ -239,57 +269,15 @@ export default function AgreementPage({ params }: AgreementPageProps) {
             className="w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none mb-3"
           />
 
-          <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-medium text-[hsl(var(--color-text-secondary))]">Discounts</label>
-            {!signed && (
-              <button
-                className="text-xs text-[hsl(var(--color-primary))] inline-flex items-center gap-1"
-                onClick={() => setDiscounts(rows => [...rows, { amount: 0, reason: '' }])}
-              >
-                <Plus className="w-3 h-3" /> Add
-              </button>
-            )}
-          </div>
-          <div className="space-y-2 mb-3">
-            {discounts.length === 0 && (
-              <p className="text-[11px] text-[hsl(var(--color-text-muted))]">No discounts</p>
-            )}
-            {discounts.map((discount, idx) => (
-              <div key={idx} className="grid grid-cols-[minmax(0,1fr)_112px_32px] gap-2">
-                <input
-                  placeholder="Reason"
-                  value={discount.reason}
-                  disabled={signed}
-                  onChange={e => updateDiscount(idx, { reason: e.target.value })}
-                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Amount"
-                  value={discount.amount || ''}
-                  disabled={signed}
-                  onChange={e => updateDiscount(idx, { amount: Number(e.target.value) })}
-                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none"
-                />
-                {!signed ? (
-                  <button
-                    className="text-[hsl(var(--color-text-muted))] hover:text-red-400"
-                    onClick={() => setDiscounts(rows => rows.filter((_, i) => i !== idx))}
-                    title="Remove discount"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                ) : <span />}
-              </div>
-            ))}
-          </div>
-
           <div className="rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2.5 mb-4 flex items-center justify-between">
             <span className="text-xs font-medium text-[hsl(var(--color-text-secondary))]">Final fee after discounts</span>
             <span className="text-sm font-semibold text-[hsl(var(--color-text-primary))]">{finalFee.toFixed(2)} PLN</span>
           </div>
+          {installmentsMismatch && (
+            <p className="text-[11px] leading-snug text-red-500 -mt-2 mb-4">
+              Installments add up to {grossTotal.toFixed(2)} PLN but the base fee is {baseFee.toFixed(2)} PLN ({grossTotal > baseFee ? 'too much' : 'missing'} {Math.abs(grossTotal - baseFee).toFixed(2)} PLN) — adjust the amounts so they match.
+            </p>
+          )}
 
           <div className="flex items-center justify-between mb-2">
             <label className="text-xs font-medium text-[hsl(var(--color-text-secondary))]">Installments</label>
@@ -304,7 +292,8 @@ export default function AgreementPage({ params }: AgreementPageProps) {
           </div>
           <div className="space-y-2 mb-4">
             {installments.map((inst, idx) => (
-              <div key={idx} className="grid grid-cols-[minmax(0,1fr)_136px_32px] gap-2">
+              <div key={idx} className="rounded-lg border border-[hsl(var(--color-border))] p-1.5 space-y-1.5">
+              <div className="grid grid-cols-[minmax(0,1fr)_136px_32px] gap-2">
                 <input
                   type="number"
                   min="0"
@@ -332,11 +321,31 @@ export default function AgreementPage({ params }: AgreementPageProps) {
                   </button>
                 ) : <span />}
               </div>
+              <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Discount (opt.)"
+                  value={inst.discount_amount || ''}
+                  disabled={signed}
+                  onChange={e => updateInstallment(idx, { discount_amount: Number(e.target.value) })}
+                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-1.5 text-xs text-[hsl(var(--color-text-primary))] outline-none"
+                />
+                <input
+                  placeholder="Discount reason"
+                  value={inst.discount_reason || ''}
+                  disabled={signed || !(inst.discount_amount || 0)}
+                  onChange={e => updateInstallment(idx, { discount_reason: e.target.value })}
+                  className="min-w-0 w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-2.5 py-1.5 text-xs text-[hsl(var(--color-text-primary))] outline-none disabled:opacity-50"
+                />
+              </div>
+              </div>
             ))}
           </div>
 
           {!signed && (
-            <Button onClick={generate} disabled={generating || !serviceName.trim()} className="w-full" size="sm">
+            <Button onClick={generate} disabled={generating || !serviceName.trim() || installmentsMismatch} className="w-full" size="sm">
               {generating ? 'Generating…' : generated ? 'Regenerate agreement' : 'Generate agreement'}
             </Button>
           )}

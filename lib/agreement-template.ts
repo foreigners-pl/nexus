@@ -1,6 +1,9 @@
 export interface AgreementInstallmentInput {
   amount: number
   due_date?: string | null
+  discount_amount?: number | null
+  discount_reason?: string | null
+  gross_amount?: number | null
 }
 
 export interface AgreementDiscountInput {
@@ -22,6 +25,7 @@ export interface AgreementRenderData {
   purposeOfResidence?: string | null
   caseNumber?: string | null
   authority?: string | null
+  city?: string | null
   selectedPackage?: string | null
   dataProtectionContact?: string | null
   signedAt?: string | null
@@ -159,6 +163,7 @@ export function renderAgreementHtml(templateHtml: string, data: AgreementRenderD
     purpose_of_residence: blank(data.purposeOfResidence, 28),
     case_number: blank(data.caseNumber, 24),
     authority: blank(data.authority, 24),
+    city: blank(data.city, 24),
     selected_package: blank(data.selectedPackage, 24),
     data_protection_contact: escapeHtml(data.dataProtectionContact || DATA_PROTECTION_CONTACT),
     acceptance_datetime: blank(data.signedAt ? dateTimeLike(data.signedAt) : null, 24),

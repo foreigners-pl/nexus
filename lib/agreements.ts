@@ -17,6 +17,7 @@ export interface AgreementClientFields {
   nationality?: string
   address?: string
   purposeOfResidence?: string
+  city?: string
   caseNumber?: string
   authority?: string
   selectedPackage?: string
@@ -66,6 +67,7 @@ export function renderStoredAgreement(agreement: any, overrides: Partial<Agreeme
     clientAddress: overrides.address ?? agreement.client_address,
     clientEmail: overrides.email ?? agreement.signer_email,
     purposeOfResidence: overrides.purposeOfResidence ?? agreement.purpose_of_residence,
+    city: overrides.city ?? agreement.city,
     caseNumber: overrides.caseNumber ?? agreement.case_number,
     authority: overrides.authority ?? agreement.authority,
     selectedPackage: overrides.selectedPackage ?? agreement.selected_package,
@@ -144,6 +146,7 @@ export async function fetchSigningData(token: string) {
     nationality: agreement.client_nationality || nationality,
     address: agreement.client_address || client?.billing_address || '',
     purposeOfResidence: agreement.purpose_of_residence || '',
+    city: agreement.city || '',
     caseNumber: agreement.case_number || client?.trc_case_number || '',
     authority: agreement.authority || '',
     selectedPackage: agreement.selected_package || agreement.service_name || serviceName || '',
@@ -167,6 +170,7 @@ export async function fetchSigningData(token: string) {
           nationality: prefill.nationality,
           address: prefill.address,
           purposeOfResidence: prefill.purposeOfResidence,
+          city: prefill.city,
           caseNumber: prefill.caseNumber,
           authority: prefill.authority,
           selectedPackage: prefill.selectedPackage,
@@ -190,6 +194,7 @@ export async function fetchSigningData(token: string) {
           birthDate: agreement.client_birth_date,
           nationality: agreement.client_nationality,
           address: agreement.client_address,
+          city: agreement.city,
           signedAt: agreement.signed_at,
           ip: agreement.signer_ip,
           userAgent: agreement.signer_user_agent,
@@ -252,14 +257,16 @@ export async function signAgreement(
 
   const generated = !!agreement.template_html
   if (generated) {
+    const tpl = agreement.template_html || ''
+    const uses = (f: string) => new RegExp(`{{\s*${f}\s*}}`, 'i').test(tpl)
     const required: [string, string | undefined][] = [
       ['Email', fields.email],
       ['Date of birth', fields.birthDate],
       ['Nationality', fields.nationality],
       ['Address', fields.address],
-      ['Purpose of residence', fields.purposeOfResidence],
-      ['Selected package', fields.selectedPackage],
     ]
+    if (uses('purpose_of_residence')) required.push(['Purpose', fields.purposeOfResidence])
+    if (uses('selected_package')) required.push(['Selected package', fields.selectedPackage])
     const missing = required.find(([, v]) => !v?.trim())
     if (missing) return { error: `${missing[0]} is required` }
   }
@@ -278,6 +285,7 @@ export async function signAgreement(
         clientAddress: fields.address,
         clientEmail: fields.email,
         purposeOfResidence: fields.purposeOfResidence,
+        city: fields.city,
         caseNumber: fields.caseNumber,
         authority: fields.authority,
         selectedPackage: fields.selectedPackage,
@@ -301,6 +309,7 @@ export async function signAgreement(
       client_nationality: fields.nationality?.trim() || null,
       client_address: fields.address?.trim() || null,
       purpose_of_residence: fields.purposeOfResidence?.trim() || null,
+      city: fields.city?.trim() || null,
       case_number: fields.caseNumber?.trim() || null,
       authority: fields.authority?.trim() || null,
       selected_package: fields.selectedPackage?.trim() || null,

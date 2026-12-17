@@ -416,11 +416,11 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </td></tr>
 <tr class="case-rows"><td>
   <strong>Złożenie wniosku o pobyt czasowy | TRC Submission</strong><br>
-  Cel pobytu: {{purpose_of_residence}}.<br>
+  Cel pobytu: {{purpose_of_residence}}. Miasto prowadzenia sprawy: {{city}}.<br>
   
 </td><td>
   <strong>Złożenie wniosku o pobyt czasowy | TRC Submission</strong><br>
-  Purpose of residence: {{purpose_of_residence}}.<br>
+  Purpose of residence: {{purpose_of_residence}}. City handling the case: {{city}}.<br>
   
 </td></tr>
 <tr><td><h2>§ 1. Przedmiot i zakres usługi</h2>
@@ -544,10 +544,10 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </td></tr>
 <tr class="case-rows"><td>
   <strong>Wymiana zagranicznego prawa jazdy na polskie | Foreign driving licence exchange</strong><br>
-  Sprawa dotyczy wymiany zagranicznego prawa jazdy. 
+  Sprawa dotyczy wymiany zagranicznego prawa jazdy. Miasto prowadzenia sprawy: {{city}}. 
 </td><td>
   <strong>Wymiana zagranicznego prawa jazdy na polskie | Foreign driving licence exchange</strong><br>
-  The case concerns the exchange of a foreign driving licence. 
+  The case concerns the exchange of a foreign driving licence. City handling the case: {{city}}. 
 </td></tr>
 <tr><td><h2>§ 1. Przedmiot i zakres usługi</h2>
 <ol>
@@ -575,7 +575,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </ol></td></tr>
 <tr><td><h2>§ 3. Wynagrodzenie i płatności</h2>
 <ol>
-<li>Płatność następuje zgodnie z wystawioną fakturą, wybraną i uzgodnioną z Klientem metodą płatności.</li>
+<li>Wynagrodzenie za usługę podstawową wynosi {{base_fee_pl}} PLN brutto. Płatność następuje zgodnie z wystawioną fakturą, wybraną i uzgodnioną z Klientem metodą płatności.</li>
 <li>Usługi dodatkowe: tłumaczenie aktualnego prawa jazdy (języki standardowe) – 249,00 PLN brutto; umówienie badania lekarskiego – 199,00 PLN brutto. Usługi te są realizowane wyłącznie po akceptacji przez Klienta ich zakresu i ceny. Cena tłumaczenia innych języków wymaga odrębnego uzgodnienia.</li>
 <li>Opłaty urzędowe i pozostałe koszty wskazane w § 1 ust. 4 nie są wliczone w wynagrodzenie podstawowe. Klient ponosi je po uprzednim poinformowaniu o ich przewidywanej wysokości.</li>
 <li>Wynagrodzenie brutto za usługę przedstawia się następująco:</li>
@@ -583,7 +583,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 <li>Kwotę końcową {{final_fee_pl}} PLN brutto należy uiścić w ratach:</li>
 </ol>{{installments_pl}}</td><td><h2>§ 3. Fee and payment</h2>
 <ol>
-<li>Payment is made in accordance with the invoice, using the payment method selected and agreed with the Client.</li>
+<li>The standard service fee is PLN {{base_fee_en}} gross. Payment is made in accordance with the invoice, using the payment method selected and agreed with the Client.</li>
 <li>Optional services: translation of the current driving licence (standard languages) – PLN 249.00 gross; scheduling a medical examination – PLN 199.00 gross. These services are performed only after the Client accepts their scope and price. Translation prices for other languages require separate agreement.</li>
 <li>Official fees and other costs listed in § 1(4) are not included in the standard fee. The Client bears them after being informed of their expected amount.</li>
 <li>The gross fee for the service is as follows:</li>
@@ -670,10 +670,10 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </td></tr>
 <tr class="case-rows"><td>
   <strong>Wymiana zagranicznego prawa jazdy na polskie | Foreign driving licence exchange</strong><br>
-  Sprawa dotyczy wymiany zagranicznego prawa jazdy. 
+  Sprawa dotyczy wymiany zagranicznego prawa jazdy. Miasto prowadzenia sprawy: {{city}}. 
 </td><td>
   <strong>Wymiana zagranicznego prawa jazdy na polskie | Foreign driving licence exchange</strong><br>
-  The case concerns the exchange of a foreign driving licence. 
+  The case concerns the exchange of a foreign driving licence. City handling the case: {{city}}. 
 </td></tr>
 <tr><td><h2>§ 1. Przedmiot i zakres usługi</h2>
 <ol>
@@ -701,7 +701,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </ol></td></tr>
 <tr><td><h2>§ 3. Wynagrodzenie i płatności</h2>
 <ol>
-<li>Płatność następuje zgodnie z wystawioną fakturą, wybraną i uzgodnioną z Klientem metodą płatności.</li>
+<li>Wynagrodzenie za usługę podstawową wynosi {{base_fee_pl}} PLN brutto. Płatność następuje zgodnie z wystawioną fakturą, wybraną i uzgodnioną z Klientem metodą płatności.</li>
 <li>Usługi dodatkowe: tłumaczenie aktualnego prawa jazdy (języki standardowe) – 249,00 PLN brutto; umówienie badania lekarskiego – 199,00 PLN brutto. Usługi te są realizowane wyłącznie po akceptacji przez Klienta ich zakresu i ceny. Cena tłumaczenia innych języków wymaga odrębnego uzgodnienia.</li>
 <li>Opłaty urzędowe i pozostałe koszty wskazane w § 1 ust. 4 nie są wliczone w wynagrodzenie podstawowe. Klient ponosi je po uprzednim poinformowaniu o ich przewidywanej wysokości.</li>
 <li>Wynagrodzenie brutto za usługę przedstawia się następująco:</li>
@@ -709,7 +709,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 <li>Kwotę końcową {{final_fee_pl}} PLN brutto należy uiścić w ratach:</li>
 </ol>{{installments_pl}}</td><td><h2>§ 3. Fee and payment</h2>
 <ol>
-<li>Payment is made in accordance with the invoice, using the payment method selected and agreed with the Client.</li>
+<li>The standard service fee is PLN {{base_fee_en}} gross. Payment is made in accordance with the invoice, using the payment method selected and agreed with the Client.</li>
 <li>Optional services: translation of the current driving licence (standard languages) – PLN 249.00 gross; scheduling a medical examination – PLN 199.00 gross. These services are performed only after the Client accepts their scope and price. Translation prices for other languages require separate agreement.</li>
 <li>Official fees and other costs listed in § 1(4) are not included in the standard fee. The Client bears them after being informed of their expected amount.</li>
 <li>The gross fee for the service is as follows:</li>
@@ -796,10 +796,10 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </td></tr>
 <tr class="case-rows"><td>
   <strong>Wymiana zagranicznego prawa jazdy na polskie | Foreign driving licence exchange</strong><br>
-  Sprawa dotyczy wymiany zagranicznego prawa jazdy. 
+  Sprawa dotyczy wymiany zagranicznego prawa jazdy. Miasto prowadzenia sprawy: {{city}}. 
 </td><td>
   <strong>Wymiana zagranicznego prawa jazdy na polskie | Foreign driving licence exchange</strong><br>
-  The case concerns the exchange of a foreign driving licence. 
+  The case concerns the exchange of a foreign driving licence. City handling the case: {{city}}. 
 </td></tr>
 <tr><td><h2>§ 1. Przedmiot i zakres usługi</h2>
 <ol>
@@ -827,7 +827,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </ol></td></tr>
 <tr><td><h2>§ 3. Wynagrodzenie i płatności</h2>
 <ol>
-<li>Płatność następuje zgodnie z wystawioną fakturą, wybraną i uzgodnioną z Klientem metodą płatności.</li>
+<li>Wynagrodzenie za usługę podstawową wynosi {{base_fee_pl}} PLN brutto. Płatność następuje zgodnie z wystawioną fakturą, wybraną i uzgodnioną z Klientem metodą płatności.</li>
 <li>Usługi dodatkowe: tłumaczenie aktualnego prawa jazdy (języki standardowe) – 249,00 PLN brutto; umówienie badania lekarskiego – 199,00 PLN brutto. Usługi te są realizowane wyłącznie po akceptacji przez Klienta ich zakresu i ceny. Cena tłumaczenia innych języków wymaga odrębnego uzgodnienia.</li>
 <li>Opłaty urzędowe i pozostałe koszty wskazane w § 1 ust. 4 nie są wliczone w wynagrodzenie podstawowe. Klient ponosi je po uprzednim poinformowaniu o ich przewidywanej wysokości.</li>
 <li>Wynagrodzenie brutto za usługę przedstawia się następująco:</li>
@@ -835,7 +835,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 <li>Kwotę końcową {{final_fee_pl}} PLN brutto należy uiścić w ratach:</li>
 </ol>{{installments_pl}}</td><td><h2>§ 3. Fee and payment</h2>
 <ol>
-<li>Payment is made in accordance with the invoice, using the payment method selected and agreed with the Client.</li>
+<li>The standard service fee is PLN {{base_fee_en}} gross. Payment is made in accordance with the invoice, using the payment method selected and agreed with the Client.</li>
 <li>Optional services: translation of the current driving licence (standard languages) – PLN 249.00 gross; scheduling a medical examination – PLN 199.00 gross. These services are performed only after the Client accepts their scope and price. Translation prices for other languages require separate agreement.</li>
 <li>Official fees and other costs listed in § 1(4) are not included in the standard fee. The Client bears them after being informed of their expected amount.</li>
 <li>The gross fee for the service is as follows:</li>
@@ -921,11 +921,9 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
   Email: {{client_email}}, the “Client”.
 </td></tr>
 <tr class="case-rows"><td>
-  <strong>Uzyskanie prawa jazdy – pośrednictwo</strong><br>
-   
+  <strong>Uzyskanie prawa jazdy – pośrednictwo</strong><br>Miasto: {{city}}
 </td><td>
-  <strong>New driving licence – intermediation</strong><br>
-   
+  <strong>New driving licence – intermediation</strong><br>City: {{city}}
 </td></tr>
 <tr><td><h2>§ 1. Przedmiot i zakres usługi</h2>
 <ol>
@@ -955,7 +953,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 </ol></td></tr>
 <tr><td><h2>§ 3. Wynagrodzenie i płatności</h2>
 <ol>
-<li>Opcjonalne umówienie badania lekarskiego kosztuje 199 PLN brutto; nie obejmuje kosztu badania.</li>
+<li>Wynagrodzenie Usługodawcy wynosi {{base_fee_pl}} PLN brutto (w tym VAT według właściwej stawki). Opcjonalne umówienie badania lekarskiego kosztuje 199 PLN brutto; nie obejmuje kosztu badania.</li>
 <li>Płatność następuje zgodnie z fakturą lub odrębną informacją.</li>
 <li>Cena szkolenia jest ustalana odrębnie przez OSK i płatna na jego rzecz. Koszty wskazane w § 1 ust. 5 Klient ponosi oddzielnie. Dodatkowe czynności wymagają uprzedniego uzgodnienia ceny i zakresu.</li>
 <li>Wynagrodzenie brutto za usługę przedstawia się następująco:</li>
@@ -963,7 +961,7 @@ INSERT INTO agreement_templates (service_id, name, service_name, html) VALUES ('
 <li>Kwotę końcową {{final_fee_pl}} PLN brutto należy uiścić w ratach:</li>
 </ol>{{installments_pl}}</td><td><h2>§ 3. Fee and payment</h2>
 <ol>
-<li>Optional medical examination scheduling costs PLN 199 gross; the examination itself is excluded.</li>
+<li>The Service Provider’s fee is PLN {{base_fee_en}} gross (including VAT at the applicable rate). Optional medical examination scheduling costs PLN 199 gross; the examination itself is excluded.</li>
 <li>Payment is made according to the invoice or separate instructions.</li>
 <li>Training fees are separately set by and payable to the driving school. The Client separately bears costs listed in § 1(5). Additional tasks require prior agreement on price and scope.</li>
 <li>The gross fee for the service is as follows:</li>

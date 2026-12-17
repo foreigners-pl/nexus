@@ -28,6 +28,7 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
   const [nationality, setNationality] = useState(data.signed?.nationality || data.prefill?.nationality || '')
   const [address, setAddress] = useState(data.signed?.address || data.prefill?.address || '')
   const [purposeOfResidence, setPurposeOfResidence] = useState(data.prefill?.purposeOfResidence || '')
+  const [city, setCity] = useState(data.signed?.city || data.prefill?.city || '')
   const [caseNumber, setCaseNumber] = useState(data.prefill?.caseNumber || '')
   const [authority, setAuthority] = useState(data.prefill?.authority || '')
   const [selectedPackage, setSelectedPackage] = useState(data.prefill?.selectedPackage || '')
@@ -53,6 +54,7 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
         clientAddress: address,
         clientEmail: email,
         purposeOfResidence,
+        city,
         caseNumber,
         authority,
         selectedPackage,
@@ -88,6 +90,7 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
       nationality,
       address,
       purposeOfResidence,
+      city,
       caseNumber,
       authority,
       selectedPackage,
@@ -206,6 +209,12 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
                     <div>
                       <label className={label}>Selected package / Wybrany pakiet *</label>
                       <input value={selectedPackage} onChange={e => setSelectedPackage(e.target.value)} className={input} />
+                    </div>
+                  )}
+                  {usesField('city') && (
+                    <div>
+                      <label className={label}>City / Miasto</label>
+                      <input value={city} onChange={e => setCity(e.target.value)} className={input} />
                     </div>
                   )}
                   {usesField('case_number') && (
