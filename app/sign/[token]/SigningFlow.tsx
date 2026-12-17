@@ -16,6 +16,8 @@ interface SigningFlowProps {
 
 export function SigningFlow({ token, data }: SigningFlowProps) {
   const generated = !!data.templateHtml
+  const usesField = (field: string) =>
+    !!data.templateHtml && new RegExp(`{{\s*${field}\s*}}`, 'i').test(data.templateHtml)
   const [signed, setSigned] = useState(data.status === 'signed')
   const [frozenHtml, setFrozenHtml] = useState<string | null>(data.status === 'signed' ? data.renderedHtml : null)
   const [name, setName] = useState(data.signed?.name || data.clientName || '')
@@ -72,8 +74,8 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
       if (!birthDate) return setError('Please enter your date of birth')
       if (!nationality.trim()) return setError('Please enter your nationality')
       if (!address.trim()) return setError('Please enter your address')
-      if (!purposeOfResidence.trim()) return setError('Please enter the purpose of residence')
-      if (!selectedPackage.trim()) return setError('Please enter the selected package')
+      if (usesField('purpose_of_residence') && !purposeOfResidence.trim()) return setError('Please enter the purpose / cel')
+      if (usesField('selected_package') && !selectedPackage.trim()) return setError('Please enter the selected package')
     }
     setSubmitting(true)
     if (liveHtml) setFrozenHtml(liveHtml)
@@ -194,22 +196,30 @@ export function SigningFlow({ token, data }: SigningFlowProps) {
                     <label className={label}>Address / Adres *</label>
                     <input value={address} onChange={e => setAddress(e.target.value)} className={input} />
                   </div>
-                  <div>
-                    <label className={label}>Purpose of residence / Cel pobytu *</label>
-                    <input value={purposeOfResidence} onChange={e => setPurposeOfResidence(e.target.value)} className={input} />
-                  </div>
-                  <div>
-                    <label className={label}>Selected package / Wybrany pakiet *</label>
-                    <input value={selectedPackage} onChange={e => setSelectedPackage(e.target.value)} className={input} />
-                  </div>
-                  <div>
-                    <label className={label}>Case number / Numer sprawy</label>
-                    <input value={caseNumber} onChange={e => setCaseNumber(e.target.value)} className={input} />
-                  </div>
-                  <div>
-                    <label className={label}>Authority / Organ</label>
-                    <input value={authority} onChange={e => setAuthority(e.target.value)} className={input} />
-                  </div>
+                  {usesField('purpose_of_residence') && (
+                    <div>
+                      <label className={label}>Purpose / Cel *</label>
+                      <input value={purposeOfResidence} onChange={e => setPurposeOfResidence(e.target.value)} className={input} />
+                    </div>
+                  )}
+                  {usesField('selected_package') && (
+                    <div>
+                      <label className={label}>Selected package / Wybrany pakiet *</label>
+                      <input value={selectedPackage} onChange={e => setSelectedPackage(e.target.value)} className={input} />
+                    </div>
+                  )}
+                  {usesField('case_number') && (
+                    <div>
+                      <label className={label}>Case number / Numer sprawy</label>
+                      <input value={caseNumber} onChange={e => setCaseNumber(e.target.value)} className={input} />
+                    </div>
+                  )}
+                  {usesField('authority') && (
+                    <div>
+                      <label className={label}>Authority / Organ</label>
+                      <input value={authority} onChange={e => setAuthority(e.target.value)} className={input} />
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
