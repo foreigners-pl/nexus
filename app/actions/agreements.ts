@@ -316,25 +316,23 @@ export async function generateCaseAgreement(
   const grossInstallments = cleanInstallments(input.installments || [])
   if (grossInstallments.some(i => (i.discount_amount || 0) < 0)) return { error: 'Discounts cannot be negative' }
   if (grossInstallments.some(i => (i.discount_amount || 0) > 0 && !i.discount_reason)) return { error: 'Every discount needs a reason' }
-  if (grossInstallments.some(i => (i.discount_amount || 0) >= i.amount)) return { error: 'An installment discount cannot consume the whole installment' }
-  if (grossInstallments.length) {
-    const grossTotal = Math.round(grossInstallments.reduce((sum, i) => sum + i.amount, 0) * 100) / 100
-    if (Math.abs(grossTotal - baseFee) > 0.005) {
-      return { error: `Installments add up to ${grossTotal.toFixed(2)} PLN but the base fee is ${baseFee.toFixed(2)} PLN. Adjust the amounts so they match before generating.` }
-    }
-  }
-  // Discounts are installment-specific: the contract breakdown derives from them,
-  // and both the agreement schedule and billing rows carry the net amounts.
+  // Installment amounts are what the client actually pays; discounts explain the
+  // gap up to the total, so installments + discounts must add up to the total fee.
   const discounts: AgreementDiscountInput[] = grossInstallments
     .filter(i => (i.discount_amount || 0) > 0)
     .map(i => ({ amount: i.discount_amount!, reason: i.discount_reason! }))
   const discountTotal = Math.round(discounts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100
-  if (discountTotal > baseFee) return { error: 'Discounts cannot exceed the base fee' }
+  if (discountTotal > baseFee) return { error: 'Discounts cannot exceed the total fee' }
   const totalFee = Math.round((baseFee - discountTotal) * 100) / 100
+  if (grossInstallments.length) {
+    const installmentTotal = Math.round(grossInstallments.reduce((sum, i) => sum + i.amount, 0) * 100) / 100
+    if (Math.abs(installmentTotal - totalFee) > 0.005) {
+      return { error: `Installments add up to ${installmentTotal.toFixed(2)} PLN but the final fee after discounts is ${totalFee.toFixed(2)} PLN. Installments plus discounts must add up to the total before generating.` }
+    }
+  }
   const installments = grossInstallments.map(i => ({
-    amount: Math.round((i.amount - (i.discount_amount || 0)) * 100) / 100,
+    amount: i.amount,
     due_date: i.due_date,
-    gross_amount: i.amount,
     discount_amount: i.discount_amount || null,
     discount_reason: i.discount_reason || null,
   }))

@@ -7,16 +7,14 @@ import {
   generateCaseAgreement,
   getAgreementDocumentUrl,
   getAgreementLink,
-  getAgreementTemplate,
   getAgreementWorkspace,
   resetCaseAgreement,
-  saveAgreementTemplate,
   sendAgreementEmail,
 } from '@/app/actions/agreements'
 import { logAgreementDownload } from '@/app/actions/workflow'
 import { Button } from '@/components/ui/Button'
 import { type AgreementDiscountInput, type AgreementInstallmentInput } from '@/lib/agreement-template'
-import { Check, Clock, Download, ExternalLink, Eye, FilePenLine, Link2, PenLine, Plus, Printer, Send, Trash2 } from 'lucide-react'
+import { Check, Clock, Download, ExternalLink, Eye, Link2, PenLine, Plus, Printer, Send, Trash2 } from 'lucide-react'
 
 interface AgreementPageProps {
   params: Promise<{ id: string }>
@@ -70,8 +68,7 @@ function initials(ws: Workspace) {
   const storedInstallments = asInstallments(agreement?.installments)
   let installments: AgreementInstallmentInput[] = storedInstallments.length
     ? storedInstallments.map(i => ({
-        // The form edits gross amounts; stored rows carry the net amount plus discount metadata.
-        amount: i.gross_amount ?? (i.discount_amount ? Math.round((i.amount + i.discount_amount) * 100) / 100 : i.amount),
+        amount: i.amount,
         due_date: i.due_date,
         discount_amount: i.discount_amount || 0,
         discount_reason: i.discount_reason || '',
@@ -121,10 +118,6 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [docUrl, setDocUrl] = useState<string | null>(null)
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [editorHtml, setEditorHtml] = useState('')
-  const [editorLoading, setEditorLoading] = useState(false)
-  const [editorSaving, setEditorSaving] = useState(false)
 
   const load = () => {
     getAgreementWorkspace(caseId).then(ws => {
@@ -155,7 +148,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
   const discountTotal = Math.round(installments.reduce((sum, i) => sum + (Number(i.discount_amount) || 0), 0) * 100) / 100
   const finalFee = Math.max(0, Math.round((baseFee - discountTotal) * 100) / 100)
   const grossTotal = Math.round(installments.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) * 100) / 100
-  const installmentsMismatch = installments.length > 0 && baseFee > 0 && Math.abs(grossTotal - baseFee) > 0.005
+  const installmentsMismatch = installments.length > 0 && baseFee > 0 && Math.abs(grossTotal - finalFee) > 0.005
 
   const updateInstallment = (idx: number, patch: Partial<AgreementInstallmentInput>) => {
     setInstallments(rows => rows.map((r, i) => i === idx ? { ...r, ...patch } : r))
@@ -165,7 +158,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
     setError(null)
     setNotice(null)
     if (!serviceName.trim()) return setError('Enter a service first')
-    if (installmentsMismatch) return setError(`Installments add up to ${grossTotal.toFixed(2)} PLN but the base fee is ${baseFee.toFixed(2)} PLN — adjust the amounts so they match`)
+    if (installmentsMismatch) return setError(`Installments plus discounts must add up to the total — installments currently add up to ${grossTotal.toFixed(2)} PLN but the final fee after discounts is ${finalFee.toFixed(2)} PLN`)
     setGenerating(true)
     const res = await generateCaseAgreement(caseId, { serviceName, baseFee, installments })
     setGenerating(false)
@@ -194,32 +187,6 @@ export default function AgreementPage({ params }: AgreementPageProps) {
     setSending(false)
     if (res.error) setError(res.error)
     else load()
-  }
-
-  const openTemplateEditor = async () => {
-    if (!serviceName.trim()) return setError('Enter a service first')
-    if (installmentsMismatch) return setError(`Installments add up to ${grossTotal.toFixed(2)} PLN but the base fee is ${baseFee.toFixed(2)} PLN — adjust the amounts so they match`)
-    setEditorLoading(true)
-    setError(null)
-    const res = await getAgreementTemplate(serviceName)
-    setEditorLoading(false)
-    if ('error' in res && res.error) return setError(res.error)
-    if ('template' in res) {
-      setEditorHtml(res.template.html)
-      setEditorOpen(true)
-    }
-  }
-
-  const saveTemplate = async () => {
-    setEditorSaving(true)
-    setError(null)
-    const res = await saveAgreementTemplate(serviceName, editorHtml)
-    setEditorSaving(false)
-    if (res.error) setError(res.error)
-    else {
-      setEditorOpen(false)
-      setNotice('Template saved. It applies to agreements generated after this change.')
-    }
   }
 
   if (loading) {
@@ -258,7 +225,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
             className="w-full rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] px-3 py-2 text-sm text-[hsl(var(--color-text-primary))] outline-none mb-3"
           />
 
-          <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Base fee (gross PLN)</label>
+          <label className="block text-xs font-medium text-[hsl(var(--color-text-secondary))] mb-1">Total fee (gross PLN)</label>
           <input
             type="number"
             min="0"
@@ -275,7 +242,7 @@ export default function AgreementPage({ params }: AgreementPageProps) {
           </div>
           {installmentsMismatch && (
             <p className="text-[11px] leading-snug text-red-500 -mt-2 mb-4">
-              Installments add up to {grossTotal.toFixed(2)} PLN but the base fee is {baseFee.toFixed(2)} PLN ({grossTotal > baseFee ? 'too much' : 'missing'} {Math.abs(grossTotal - baseFee).toFixed(2)} PLN) — adjust the amounts so they match.
+              Installments + discounts must add up to the total. Installments currently add up to {grossTotal.toFixed(2)} PLN but the final fee after discounts is {finalFee.toFixed(2)} PLN ({grossTotal > finalFee ? 'too much' : 'missing'} {Math.abs(grossTotal - finalFee).toFixed(2)} PLN).
             </p>
           )}
 
@@ -349,14 +316,6 @@ export default function AgreementPage({ params }: AgreementPageProps) {
               {generating ? 'Generating…' : generated ? 'Regenerate agreement' : 'Generate agreement'}
             </Button>
           )}
-          <button
-            onClick={openTemplateEditor}
-            disabled={editorLoading || !serviceName.trim()}
-            className="mt-3 text-xs text-[hsl(var(--color-text-secondary))] underline inline-flex items-center gap-1.5"
-          >
-            <FilePenLine className="w-3.5 h-3.5" />
-            {editorLoading ? 'Loading template…' : 'Edit service template HTML'}
-          </button>
         </div>
 
         <div className="rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-4">
@@ -501,30 +460,6 @@ export default function AgreementPage({ params }: AgreementPageProps) {
         </div>
       )}
 
-      {editorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 print:hidden">
-          <div className="w-full max-w-5xl max-h-[90vh] rounded-xl border border-[hsl(var(--color-border))] bg-[hsl(var(--color-surface))] p-4 flex flex-col">
-            <div className="flex items-start justify-between gap-4 mb-3">
-              <div>
-                <h2 className="text-base font-semibold text-[hsl(var(--color-text-primary))]">Edit template HTML — {serviceName}</h2>
-                <p className="text-xs text-[hsl(var(--color-text-secondary))] mt-1">
-                  Placeholders: {'{{client_name}}'}, {'{{fee_breakdown_pl}}'}, {'{{installments_pl}}'}, {'{{purpose_of_residence}}'}, {'{{case_number}}'}, {'{{authority}}'}, {'{{selected_package}}'} and the matching English tokens.
-                </p>
-              </div>
-              <button className="text-sm text-[hsl(var(--color-text-secondary))]" onClick={() => setEditorOpen(false)}>Close</button>
-            </div>
-            <textarea
-              value={editorHtml}
-              onChange={e => setEditorHtml(e.target.value)}
-              className="flex-1 min-h-[55vh] rounded-lg border border-[hsl(var(--color-border))] bg-[hsl(var(--color-bg))] p-3 font-mono text-xs text-[hsl(var(--color-text-primary))] outline-none"
-            />
-            <div className="flex justify-end gap-2 mt-3">
-              <Button variant="outline" size="sm" onClick={() => setEditorOpen(false)}>Cancel</Button>
-              <Button size="sm" onClick={saveTemplate} disabled={editorSaving}>{editorSaving ? 'Saving…' : 'Save template'}</Button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
