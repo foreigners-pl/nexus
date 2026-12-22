@@ -41,3 +41,8 @@ yarn-error.log*
 next-env.d.ts
 supabase/.temp/
 .secrets
+
+# Agreement template conversion working files (source of truth: DB + migration 62)
+agreement-extracts/
+agreement-system-spec.md
+agreement-trc-takeover-extracted.txt
